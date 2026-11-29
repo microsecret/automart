@@ -14,6 +14,7 @@ type HistorySources = {
   russianRecalls?: (vin: string) => Promise<string>
   safetyRatings?: (identity: ModelIdentity) => Promise<HistoryCheck>
   publications?: (vin: string) => Promise<HistoryCheck[]>
+  platePublications?: (plate: HistoryIdentifier) => Promise<HistoryCheck[]>
   registry?: (method: ProviderMethod, identifier: string) => Promise<unknown>
 }
 
@@ -330,7 +331,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     vin = result.vin
     sections.identity.push(result.check)
   } else {
-    sections.identity.push(unchecked("Связь госномера и VIN", "Поиск по госномеру пока недоступен. Введите VIN из документов."))
+    sections.identity.push(unchecked("Связь госномера и VIN", "Введите VIN из документов для проверки конкретного автомобиля."))
   }
 
   const noVin = "Для проверки нужен VIN из документов."
@@ -341,6 +342,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin),
     vin && sources.publications ? sources.publications(vin).catch(() => [unavailable("Публичные карточки", "LeWheel")])
+      : query.type === "plate" && sources.platePublications ? sources.platePublications(query)
       : [unchecked("Публичные карточки", vin ? "Каталог публикаций недоступен." : noVin, "LeWheel")],
   ])
   sections.specs.push(...specs)

@@ -26,7 +26,7 @@ export async function findVehiclePublications(vin: string): Promise<HistoryCheck
       take: 3,
       select: { id: true, make: true, model: true, year: true, country: true, sourceLastSeenAt: true, mileage: true, lotNumber: true },
     }),
-    findTorgiPublications(vin),
+    findTorgiPublications({ type: "vin", value: vin }),
   ])
   const results: HistoryCheck[] = []
   const vehicle = listingResult.status === "fulfilled" ? listingResult.value?.vehicle : null

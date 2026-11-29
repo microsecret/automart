@@ -4,6 +4,7 @@ import { getClientIp, rateLimit, rateLimitHeaders } from "@/lib/rate-limit"
 import { parseHistoryIdentifier } from "@/lib/vehicle-history"
 import { collectVehicleHistory, configuredHistorySources, vehicleHistorySources } from "@/lib/vehicle-history-server"
 import { findVehiclePublications } from "@/lib/vehicle-history-publications"
+import { findTorgiPublications } from "@/lib/vehicle-history-torgi"
 
 export const runtime = "nodejs"
 export const maxDuration = 55
@@ -55,13 +56,7 @@ export async function POST(request: Request) {
   if (!ipLimit.success) return reply({ error: "Слишком много запросов. Попробуйте позже." }, 429, rateLimitHeaders(ipLimit))
   const query = await readIdentifier(request)
   if (!query) return reply({ error: "Введите VIN из 17 символов или российский госномер легкового автомобиля." }, 400)
-  const sources = { ...configuredHistorySources(), publications: findVehiclePublications }
-  if (query.type === "plate" && !sources.registry) {
-    return reply({
-      code: "PLATE_LOOKUP_UNAVAILABLE",
-      error: "Поиск по госномеру пока недоступен. Проверку можно сделать по VIN.",
-    }, 503)
-  }
+  const sources = { ...configuredHistorySources(), publications: findVehiclePublications, platePublications: findTorgiPublications }
 
   if (activeUsers.has(auth.userId) || activeUsers.size >= 4) {
     return reply({ error: "Идут проверки. Повторите запрос через несколько секунд." }, 429, { "Retry-After": "5" })
@@ -81,7 +76,17 @@ export async function POST(request: Request) {
       }
       if (!budget.success) return reply(await collectVehicleHistory(query, { ...vehicleHistorySources, publications: findVehiclePublications }))
     }
-    return reply(await collectVehicleHistory(query, sources))
+    const report = await collectVehicleHistory(query, sources)
+    if (query.type === "plate" && !sources.registry && report.sections.listings.every((check) => check.status !== "found")) {
+      const lookup = report.sections.listings[0]
+      const completed = lookup?.status === "empty" || lookup?.status === "not_checked" && Boolean(process.env.VEHICLE_HISTORY_TORGI_CA?.trim())
+      return reply({
+        code: "PLATE_LOOKUP_UNAVAILABLE",
+        error: completed ? "По госномеру не подтверждены публикации в ГИС «Торги». Для проверки истории укажите VIN."
+          : "Поиск по госномеру пока недоступен. Проверку можно сделать по VIN.",
+      }, completed ? 404 : 503)
+    }
+    return reply(report)
   } finally {
     activeUsers.delete(auth.userId)
   }

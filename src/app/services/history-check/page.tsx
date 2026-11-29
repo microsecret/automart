@@ -132,6 +132,12 @@ export default function HistoryCheckPage() {
         body: JSON.stringify({ identifier: identifier.value }),
       })
       if (identifier.type === "plate" && !next.vin) {
+        if (sectionStatus(next.sections.listings) === "found") {
+          setReport(next)
+          setActive("listings")
+          setIssue({ kind: "plate", message: "Найдены публикации по госномеру. Для проверки истории автомобиля укажите VIN." })
+          return
+        }
         setIssue({ kind: "plate", message: next.sections.identity[0]?.summary ?? "VIN по этому госномеру пока не получен." })
         return
       }
@@ -200,6 +206,7 @@ export default function HistoryCheckPage() {
           <button className={styles.secondary} type="button" onClick={() => {
             setValue("")
             setIssue(null)
+            setReport(null)
             identifierRef.current?.focus()
           }}>Ввести VIN</button>
         </div>
@@ -212,7 +219,7 @@ export default function HistoryCheckPage() {
         <div className={styles.graphColumn} ref={graphRef} tabIndex={-1}>
           <div className={styles.graphHeader}>
             <div>
-              <h2>{isDemo ? "Пример отчёта" : "Граф данных"}</h2>
+              <h2>{isDemo ? "Пример отчёта" : report.vin ? "Граф данных" : "Публикации по госномеру"}</h2>
               <p role="status">{isDemo ? "Пример с вымышленными данными" : reportTime(report)}</p>
             </div>
             <button type="button" className={styles.pdf} disabled={!canPrint || pending} onClick={() => window.print()}>

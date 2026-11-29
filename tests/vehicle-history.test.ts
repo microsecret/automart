@@ -145,12 +145,31 @@ test("official auction results require an exact, unambiguous structured VIN", ()
   const matching = { id, characteristics: [{ code: "vin", characteristicValue: vin.toLowerCase() }] }
   const loose = { id, lotDescription: `Автомобиль, VIN ${vin}`, characteristics: [{ code: "vin", characteristicValue: "JTDKBRFU503012345" }] }
   const conflicting = { ...matching, characteristics: [...matching.characteristics, ...loose.characteristics] }
-  const report = parseTorgiPublications({ content: [matching, loose, conflicting], totalElements: 3 }, vin)
+  const query = { type: "vin", value: vin } as const
+  const report = parseTorgiPublications({ content: [matching, loose, conflicting], totalElements: 3 }, query)
   assert.equal(report.length, 1)
   assert.equal(report[0].evidence?.href, `https://torgi.gov.ru/new/public/lots/lot/${id}`)
-  assert.equal(parseTorgiPublications({ content: [loose], totalElements: 1 }, vin)[0].status, "not_checked")
-  assert.equal(parseTorgiPublications({ content: [], totalElements: 0 }, vin)[0].status, "empty")
-  assert.equal(parseTorgiPublications({ content: [matching], totalElements: 0 }, vin)[0].status, "unavailable")
+  assert.equal(parseTorgiPublications({ content: [loose], totalElements: 1 }, query)[0].status, "not_checked")
+  assert.equal(parseTorgiPublications({ content: [], totalElements: 0 }, query)[0].status, "empty")
+  assert.equal(parseTorgiPublications({ content: [matching], totalElements: 0 }, query)[0].status, "unavailable")
+})
+
+test("an exact archived plate match is reported without resolving the current VIN", async () => {
+  const query = { type: "plate", value: plate } as const
+  const base = { id: "24000001340000000121_1", characteristics: [
+    { code: "regNumber", characteristicValue: "a123 bc 77" },
+    { code: "vin", characteristicValue: vin },
+  ] }
+  const conflict = { ...base, characteristics: [...base.characteristics, { code: "regNumber", characteristicValue: "А123ВС78" }] }
+  const report = await collectVehicleHistory(query, {
+    decode: async () => assert.fail("A plate from an archival auction must not resolve current identity"),
+    platePublications: async (identifier) => parseTorgiPublications({ content: [base, conflict], totalElements: 2 }, identifier),
+  })
+  assert.equal(report.vin, null)
+  assert.equal(report.sections.listings.length, 1)
+  assert.equal(report.sections.listings[0].status, "found")
+  assert.equal(report.sections.listings[0].fields?.find(({ label }) => label === "VIN, указанный в извещении")?.value, vin)
+  assert.ok(report.sections.traffic.every(({ status }) => status === "not_checked"))
 })
 
 test("an official campaign block is recognized and failed/mismatched recall responses never become empty", async () => {
