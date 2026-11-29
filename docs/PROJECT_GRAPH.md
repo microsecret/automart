@@ -27,7 +27,9 @@ flowchart LR
   Next --> History["Authenticated vehicle history API"]
   History --> Vpic["NHTSA vPIC by VIN"]
   Vpic --> NhtsaRecalls["NHTSA model recalls"]
+  Vpic --> NhtsaRatings["NHTSA NCAP ratings"]
   History --> Gost["Rosstandart recalls by VIN"]
+  History --> PublishedVehicles["Public LeWheel listings and auctions by VIN"]
   History --> Registry["Optional AvtoVinCod by plate and VIN"]
   SEO --> LandingMetadata["Canonical category and service landing metadata"]
 ```
@@ -92,6 +94,7 @@ listing delivery and temporary moderation notices remain separate. Mock audit:
 | Auction source health | `src/app/api/admin/auctions/stats/route.ts` | `auction-crawl-policy.ts`, admin sources tab |
 | Shared site navigation | `src/lib/navigation-registry.ts` | header, footer, app shell, dashboard and Telegram shell |
 | Vehicle history | `src/app/services/history-check/page.tsx` | Home shortcut and `startapp=history` open the same responsive page in the Telegram shell. `POST /api/vehicle-history` validates a VIN or plate and returns a private, uncached report. Verified VIN starts parallel vPIC, Rosstandart and configured registry checks. NHTSA recalls use decoded make, model and year and are marked as US model-level data. The optional registry proxy pool switches only after a pre-TLS connection failure. The graph and printable PDF share the report. |
+| Vehicle-history source audit | `docs/VEHICLE_HISTORY_SOURCES.md` | Official national registries, public datasets and MCP source provenance, direct and proxy verification, publication and photo eligibility. |
 | Illustrated footer and complete parts menu | `src/components/layout/AppFooter.tsx` | `refresh.css` owns fixed art/text/action grid, deep teal footer and full-width mobile buttons. All 16 parts menu units and category-header mappings now have artwork. Prompts: `docs/PARTS_FOOTER_ARTWORK_2026-10-28.md`; isolated render/interaction matrix: `scripts/verify-parts-footer.mjs`. |
 | Shared 3D component artwork | `src/components/ui/ServiceArtwork.tsx` | `public/images/ui/titanium-v1/`, home quick actions, service pages, garage, partner workspace and Telegram shortcuts |
 | Density-aware service illustration downloads | `src/components/ui/ServiceArtwork.tsx` | Native 96/320/640px width candidates select the same approved art by declared size and screen density, retaining the direct image child and existing styles. Missing derivatives only: `scripts/prepare-service-artwork-sizes.mjs`. Public-page browser/network-size matrix: `scripts/verify-service-artwork.mjs`; notes: `docs/SERVICE_ARTWORK_SIZES_2026-10-30.md`. |

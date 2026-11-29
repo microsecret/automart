@@ -13,6 +13,8 @@ type HistorySources = {
   decode: (vin: string) => Promise<unknown>
   recalls?: (identity: ModelIdentity) => Promise<unknown>
   russianRecalls?: (vin: string) => Promise<string>
+  safetyRatings?: (identity: ModelIdentity) => Promise<HistoryCheck>
+  publications?: (vin: string) => Promise<HistoryCheck[]>
   registry?: (method: ProviderMethod, identifier: string) => Promise<unknown>
 }
 
@@ -105,6 +107,7 @@ export const vehicleHistorySources: HistorySources = {
     return readJson(url, 7_000)
   },
   russianRecalls: (vin) => readSource(new URL("https://easy.gost.ru/"), 8_000, undefined, new URLSearchParams({ vin })),
+  safetyRatings: nhtsaSafetyRatings,
 }
 
 let registryProxyConfig: { key: string; pool: ReturnType<typeof createRegistryProxyPool> | null } | undefined
@@ -182,6 +185,45 @@ async function decodeVin(vin: string, sources: HistorySources): Promise<{ check:
 
 const US_RECALLS = "Отзывные кампании по модели в США"
 const RU_RECALLS = "Отзывные кампании по VIN в России"
+const NCAP_TITLE = "Краш-тесты модели в США"
+
+async function nhtsaSafetyRatings(identity: ModelIdentity): Promise<HistoryCheck> {
+  const source = "NHTSA NCAP"
+  try {
+    const { make, model, modelYear } = identity
+    const path = [modelYear, make, model].map(encodeURIComponent)
+    const data = record(await readJson(new URL(`https://api.nhtsa.gov/SafetyRatings/modelyear/${path[0]}/make/${path[1]}/model/${path[2]}?format=json`), 5_000))
+    if (!Array.isArray(data.Results) || data.Count !== data.Results.length) return unavailable(NCAP_TITLE, source)
+    const samples = data.Results.map(record)
+    const fields = samples.slice(0, 3).flatMap((sample) => {
+      const value = shortText(sample.VehicleDescription)
+      return value ? [{ label: "Модификация из каталога", value }] : []
+    })
+    const evidence: NonNullable<HistoryCheck["evidence"]> = {
+      href: "https://www.nhtsa.gov/ratings", label: "Каталог краш-тестов NHTSA",
+    }
+    const variant = samples[0]
+    if (samples.length === 1 && count(variant.VehicleId) && variant.VehicleId > 0) {
+      const detail = record(await readJson(new URL(`https://api.nhtsa.gov/SafetyRatings/VehicleId/${variant.VehicleId}?format=json`), 5_000))
+      const item = record(Array.isArray(detail.Results) ? detail.Results[0] : null)
+      if (item.VehicleId !== variant.VehicleId) return unavailable(NCAP_TITLE, source)
+      const rating = shortText(item.OverallRating)
+      if (/^[1-5]$/.test(rating)) fields.push({ label: "Оценка испытанной модификации", value: `${rating} из 5` })
+      const photo = shortText(item.FrontCrashPicture)
+      if (/^https:\/\/static\.nhtsa\.gov\/crashTest\/images\/(?:[\w-]+\/)*[\w-]+\.jpe?g$/i.test(photo)) {
+        evidence.photo = { src: photo, caption: "Фото краш-теста NHTSA. На снимке испытательный автомобиль." }
+      }
+    }
+    return {
+      title: NCAP_TITLE, source, status: samples.length ? "found" : "empty", fields, evidence,
+      summary: samples.length
+        ? "Оценки относятся к испытанным модификациям американского рынка. Сверьте комплектацию в каталоге."
+        : "Для этого модельного года, марки и модели в каталоге NCAP нет результатов.",
+    }
+  } catch {
+    return unavailable(NCAP_TITLE, source)
+  }
+}
 
 async function modelRecalls(identity: ModelIdentity | undefined, recalls: NonNullable<HistorySources["recalls"]>): Promise<HistoryCheck> {
   const source = "NHTSA Recalls"
@@ -237,14 +279,17 @@ async function technicalChecks(vin: string | null, sources: HistorySources) {
   const noVin = "Для проверки нужен VIN из документов."
   const specifications = vin ? decodeVin(vin, sources) : Promise.resolve({ check: unchecked("Расшифровка VIN", noVin, "NHTSA vPIC"), identity: undefined })
   const recalls = sources.recalls
-  const [decoded, russian, us] = await Promise.all([
+  const safety = sources.safetyRatings
+  const [decoded, russian, us, ratings] = await Promise.all([
     specifications,
     sources.russianRecalls && (vin ? russianRecallCheck(vin, sources.russianRecalls) : unchecked(RU_RECALLS, noVin, "Росстандарт")),
     recalls && specifications.then(({ identity }) => modelRecalls(identity, recalls)),
+    safety && specifications.then(({ identity }) => identity ? safety(identity) : unchecked(NCAP_TITLE, "Для поиска нужно подтвердить марку, модель и модельный год.", "NHTSA NCAP")),
   ])
   const checks = [decoded.check]
   if (russian) checks.push(russian)
   if (us) checks.push(us)
+  if (ratings) checks.push(ratings)
   return checks
 }
 
@@ -324,7 +369,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   const { registry } = sources
   const sections: HistoryReport["sections"] = {
     identity: [], traffic: [], insurance: [unchecked("Страховые случаи и полисы", "Автоматическая проверка страховой истории пока недоступна.")],
-    listings: [unchecked("История объявлений", "Автоматическая проверка архивов объявлений пока недоступна.")],
+    listings: [],
     finance: [], specs: [],
   }
   let vin = query.type === "vin" ? query.value : null
@@ -340,13 +385,16 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
 
   const noVin = "Для проверки нужен VIN из документов."
   const missingRegistry = "Автоматический доступ к этому источнику пока недоступен."
-  const [specs, accidents, restrictions, pledge] = await Promise.all([
+  const [specs, accidents, restrictions, pledge, publications] = await Promise.all([
     technicalChecks(vin, sources),
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin),
+    vin && sources.publications ? sources.publications(vin).catch(() => [unavailable("Публичные карточки", "LeWheel")])
+      : [unchecked("Публичные карточки", vin ? "Каталог публикаций недоступен." : noVin, "LeWheel")],
   ])
   sections.specs.push(...specs)
+  sections.listings.push(...publications)
   sections.traffic.push(accidents, restrictions)
   sections.finance.push(pledge, unchecked("Кредит и лизинг", "Автоматическая проверка кредитов и лизинга пока недоступна."))
   return { query, vin, checkedAt: new Date().toISOString(), sections }

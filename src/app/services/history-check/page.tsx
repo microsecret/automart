@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { useSession } from "next-auth/react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
@@ -23,6 +24,7 @@ const printOrder = ["identity", "specs", "traffic", "finance", "insurance", "lis
 type FormIssue = { kind: "input" | "plate" | "request"; message: string }
 const sourceLinks: Partial<Record<HistorySection, { href: string; label: string }>> = {
   traffic: { href: "https://www.gosuslugi.ru/600308/1/form", label: "Проверить ДТП на Госуслугах" },
+  insurance: { href: "https://nsis.ru/products/osago/", label: "Проверить факт страхования в НСИС" },
   finance: { href: "https://www.reestr-zalogov.ru/search/index", label: "Открыть реестр залогов ФНП" },
   specs: { href: "https://easy.gost.ru/", label: "Реестр отзывных кампаний Росстандарта" },
 }
@@ -41,10 +43,18 @@ function CheckDetails({ check }: { check: HistoryCheck }) {
       <h3>{check.title}</h3>
       <p>{check.summary}</p>
       {check.fields?.length ? (
-        <dl className={styles.facts}>{check.fields.map(({ label, value }) => (
-          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        <dl className={styles.facts}>{check.fields.map(({ label, value }, index) => (
+          <div key={`${label}-${index}`}><dt>{label}</dt><dd>{value}</dd></div>
         ))}</dl>
       ) : null}
+      {check.evidence?.photo && <figure className={styles.evidencePhoto}>
+        <Image src={check.evidence.photo.src} alt={check.evidence.photo.caption} width={480} height={300} unoptimized
+          loading="eager" referrerPolicy="no-referrer" />
+        <figcaption>{check.evidence.photo.caption}</figcaption>
+      </figure>}
+      {check.evidence && (check.evidence.href.startsWith("/") ?
+        <Link className={styles.evidenceLink} href={check.evidence.href} prefetch={false}>{check.evidence.label}</Link> :
+        <a className={styles.evidenceLink} href={check.evidence.href} target="_blank" rel="noreferrer">{check.evidence.label}</a>)}
       <p className={styles.sourceName}>{check.source}</p>
     </div>
   )

@@ -205,6 +205,10 @@
 .check h3 { font-size: 1rem; }
 .check p { color: var(--market-muted); font-size: .86rem; line-height: 1.4; }
 .check .sourceName { font-size: .75rem; }
+.evidencePhoto { width: min(100%, 29rem); margin: .3rem 0 .15rem; }
+.evidencePhoto img { display: block; width: 100%; height: auto; max-height: 18rem; object-fit: contain; border-radius: 8px; }
+.evidencePhoto figcaption { margin-top: .2rem; font-size: .75rem; color: var(--market-muted); }
+.evidenceLink { color: var(--market-primary); font-size: .88rem; text-underline-offset: .2em; }
 .status { border-radius: 4px; padding: .15rem .4rem; font-weight: 650; background: var(--market-surface-subtle); color: var(--market-ink-soft); font-size: .75rem; }
 .status[data-status=found] { background: var(--market-success-surface); color: var(--market-success-text); }
 .status[data-status=unavailable] { background: var(--market-warning-surface); color: var(--market-warning-text); }
@@ -266,5 +270,8 @@
   .printSection h2 { font-size: 1rem; margin: 0 0 .2rem; break-after: avoid; }
   .printSection .check { break-inside: avoid; margin-bottom: .25rem; padding: .33rem .6rem; gap: .12rem; }
   .printSection .facts div { padding: .13rem 0; }
+  .printSection .evidencePhoto { width: min(100%, 28rem); }
+  .printSection .evidencePhoto img { max-height: 8rem; object-position: left; }
+  .printSection .evidenceLink { color: #0b5359; }
   .printNote { color: #7c3e0a; font-weight: 700; }
 }

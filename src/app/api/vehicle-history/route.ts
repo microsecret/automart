@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/api-session-guard"
 import { getClientIp, rateLimit, rateLimitHeaders } from "@/lib/rate-limit"
 import { parseHistoryIdentifier } from "@/lib/vehicle-history"
 import { collectVehicleHistory, configuredHistorySources, vehicleHistorySources } from "@/lib/vehicle-history-server"
+import { findVehiclePublications } from "@/lib/vehicle-history-publications"
 
 export const runtime = "nodejs"
 export const maxDuration = 55
@@ -54,7 +55,7 @@ export async function POST(request: Request) {
   if (!ipLimit.success) return reply({ error: "Слишком много запросов. Попробуйте позже." }, 429, rateLimitHeaders(ipLimit))
   const query = await readIdentifier(request)
   if (!query) return reply({ error: "Введите VIN из 17 символов или российский госномер легкового автомобиля." }, 400)
-  const sources = configuredHistorySources()
+  const sources = { ...configuredHistorySources(), publications: findVehiclePublications }
   if (query.type === "plate" && !sources.registry) {
     return reply({
       code: "PLATE_LOOKUP_UNAVAILABLE",
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
           error: "Лимит проверок по госномеру исчерпан. Проверку можно сделать по VIN.",
         }, 429, rateLimitHeaders(budget))
       }
-      if (!budget.success) return reply(await collectVehicleHistory(query, vehicleHistorySources))
+      if (!budget.success) return reply(await collectVehicleHistory(query, { ...vehicleHistorySources, publications: findVehiclePublications }))
     }
     return reply(await collectVehicleHistory(query, sources))
   } finally {

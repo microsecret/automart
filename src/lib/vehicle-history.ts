@@ -2,7 +2,7 @@ export const historySections = {
   identity: { title: "Идентификация", hint: "Госномер и VIN", relation: "Госномер" },
   traffic: { title: "ГИБДД и ДТП", hint: "Аварии, ограничения, розыск", relation: "VIN" },
   insurance: { title: "Страхование", hint: "Полисы и страховые случаи", relation: "VIN" },
-  listings: { title: "Объявления", hint: "История размещений", relation: "VIN" },
+  listings: { title: "Объявления и торги", hint: "Публичные карточки по VIN", relation: "VIN" },
   finance: { title: "Залоги и лизинг", hint: "Записи реестра уведомлений", relation: "VIN" },
   specs: { title: "Характеристики", hint: "Марка, модель, отзывные кампании", relation: "VIN" },
 } as const
@@ -25,6 +25,7 @@ export type HistoryCheck = {
   status: HistoryStatus
   summary: string
   fields?: { label: string; value: string }[]
+  evidence?: { href: string; label: string; photo?: { src: string; caption: string } }
 }
 export type HistoryReport = {
   query: HistoryIdentifier

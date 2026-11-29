@@ -117,6 +117,27 @@ test("Russian VIN recalls and US model recalls remain distinct in reports", asyn
   assert.equal(report.sections.specs[2].fields?.at(-1)?.label, "04V176000")
 })
 
+test("publications use the resolved VIN and model ratings stay in the technical section", async () => {
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    decode: async () => vpic,
+    registry: async (method) => method === "gos2vin" ? { success: 1, licensePlate: plate, vin } : { success: 0 },
+    publications: async (value) => {
+      assert.equal(value, vin)
+      return [{
+        title: "Публичная карточка", source: "LeWheel", status: "found", summary: "Точное совпадение по VIN",
+        evidence: { href: "/listings/vehicle/test", label: "Объявление" },
+      }]
+    },
+    safetyRatings: async (identity) => {
+      assert.deepEqual(identity, { make: "HONDA", model: "Accord", modelYear: "2003" })
+      return { title: "Испытанная модификация", summary: "Рынок США", source: "NHTSA NCAP", status: "found" }
+    },
+  })
+  assert.equal(report.sections.listings[0].evidence?.href, "/listings/vehicle/test")
+  assert.equal(report.sections.specs[1].source, "NHTSA NCAP")
+  assert.ok(report.sections.traffic.every(({ source }) => source !== "NHTSA NCAP"))
+})
+
 test("an official campaign block is recognized and failed/mismatched recall responses never become empty", async () => {
   const build = (html: string) => collectVehicleHistory({ type: "vin", value: vin }, {
     decode: async () => ({ Results: [{ ...vpic.Results[0], ErrorCode: "6" }] }),
