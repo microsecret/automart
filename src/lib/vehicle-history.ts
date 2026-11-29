@@ -24,6 +24,7 @@ export type HistoryCheck = {
   source: string
   status: HistoryStatus
   summary: string
+  vehicleName?: string
   archivedVin?: string
   moreMatches?: true
   fields?: { label: string; value: string }[]
@@ -56,6 +57,15 @@ export function sectionStatus(checks: HistoryCheck[]): HistoryStatus {
   if (checks.some((check) => check.status === "unavailable")) return "unavailable"
   if (checks.length && checks.every((check) => check.status === "empty")) return "empty"
   return "not_checked"
+}
+
+export function reportSectionChecks(report: HistoryReport, section: HistorySection): HistoryCheck[] {
+  if (section !== "listings" || !report.plateChecks?.length) return report.sections[section]
+  if (!report.vin) return report.plateChecks
+  const primary = report.sections.listings
+  const links = new Set(primary.flatMap((check) => check.evidence ? [check.evidence.href] : []))
+  return [...primary, ...report.plateChecks.filter((check) =>
+    !check.evidence || !links.has(check.evidence.href) || Boolean(check.archivedVin && check.archivedVin !== report.vin))]
 }
 
 export const historyDemo: HistoryReport = {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { historyDemo, parseHistoryIdentifier, sectionStatus } from "../src/lib/vehicle-history.ts"
+import { historyDemo, parseHistoryIdentifier, reportSectionChecks, sectionStatus } from "../src/lib/vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -12,6 +12,8 @@ import { parseTorgiPublications } from "../src/lib/vehicle-history-torgi.ts"
 import { createVehicleArchive } from "../src/lib/vehicle-history-archive.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseMetsSearch } from "../src/lib/vehicle-history-auction-search.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { matchPublicVehicle, plateSearchKeys } from "../src/lib/vehicle-history-public-identifiers.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
@@ -235,16 +237,54 @@ test("queries the public archive by exact plate and VIN without exposing raw lis
 })
 
 test("online auction search distinguishes empty, ambiguous and invalid pages", () => {
-  const mets = new URL("https://m-ets.ru/search?q=test")
+  const query = { type: "plate", value: plate } as const
   const heading = "<title>МЭТС | Торги по банкротству | Коммерческие торги</title>"
-  assert.equal(parseMetsSearch(heading + "<p>По Вашему запросу ничего не найдено!</p>", mets).status, "empty")
-  const possible = parseMetsSearch(heading + "<p>Найдено лотов: <b>3</b></p>", mets)
+  const [empty] = parseMetsSearch(heading + "<p>По Вашему запросу ничего не найдено!</p>", query)
+  assert.equal(empty.status, "empty")
+  assert.equal(empty.evidence, undefined)
+  const [possible] = parseMetsSearch(heading + "<p>Найдено лотов: <b>3</b></p>", query)
   assert.equal(possible.status, "not_checked")
   assert.equal(possible.fields?.[0].value, "3")
   assert.equal(possible.archivedVin, undefined)
-  assert.equal(parseMetsSearch(heading + "<script>ничего не найдено</script>", mets).status, "unavailable")
-  assert.equal(parseMetsSearch("<html>Ничего не найдено</html>", mets).status, "unavailable")
-  assert.equal(parseMetsSearch(heading + "<p>Найдено лотов: 0</p>", mets).status, "empty")
+  assert.equal(possible.evidence, undefined)
+  assert.equal(parseMetsSearch(heading + "<script>ничего не найдено</script>", query)[0].status, "unavailable")
+  assert.equal(parseMetsSearch("<html>Ничего не найдено</html>", query)[0].status, "unavailable")
+  assert.equal(parseMetsSearch(heading + "<p>Найдено лотов: 0</p>", query)[0].status, "empty")
+})
+
+test("reads an exact vehicle pair in one METS publication without copying raw descriptions", () => {
+  const query = { type: "plate", value: plate } as const
+  const header = "<title>МЭТС | Торги</title><p>Найдено лотов: 2</p>"
+  const card = (id: string, facts: string) => `<a href="${id}" class="card--shadow search-comp-item"><div class="description">${facts}</div></a>`
+  const page = header + card("248129-1", `ГРЗ: A123BC77, VIN: <b>${vin}</b> — hidden`)
+    + card("248130-2", "Госномер: А123ВС78")
+  const hits = parseMetsSearch(page, query)
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].archivedVin, vin)
+  assert.equal(hits[0].evidence?.href, "https://m-ets.ru/248129-1")
+  assert.doesNotMatch(JSON.stringify(hits), /hidden/)
+  assert.equal(parseMetsSearch(header + card("248129-1", `ГРЗ: ${plate}, VIN: ${vin}`), query)[0].moreMatches, true)
+  assert.equal(parseMetsSearch(page, { type: "vin", value: vin })[0].status, "found")
+})
+
+test("public text requires an explicit, complete identifier and an unambiguous pair", () => {
+  const query = { type: "plate", value: plate } as const
+  assert.ok(plateSearchKeys(plate).includes("a123bc 77"))
+  assert.deepEqual(matchPublicVehicle(`Гос. номер: A 123 BC 77, VIN ${vin}`, query), { archivedVin: vin })
+  assert.equal(matchPublicVehicle(`Подбор ${plate}. VIN: ${vin}`, query), null)
+  assert.equal(matchPublicVehicle(`ГРЗ: ${plate}7, VIN: ${vin}`, query), null)
+  assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: ${vin}, также А124ВС77`, query), {})
+  assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: ${vin}, VIN: WVWZZZ1JZ3W386752`, query), {})
+  assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: 00000000000000000`, query), {})
+})
+
+test("the report shows checked plate sources and keeps conflicting evidence visible", () => {
+  const entry = { title: "Публикация", status: "found", source: "Архив", summary: "Совпадение", evidence: { href: "/lot", label: "Карточка" } } as const
+  const base = { ...historyDemo, demo: false, sections: { ...historyDemo.sections, listings: [entry] } }
+  assert.deepEqual(reportSectionChecks({ ...base, vin: null, plateChecks: [entry] }, "listings"), [entry])
+  assert.deepEqual(reportSectionChecks({ ...base, plateChecks: [entry] }, "listings"), [entry])
+  const conflict = { ...entry, archivedVin: vin }
+  assert.deepEqual(reportSectionChecks({ ...base, plateChecks: [conflict] }, "listings"), [entry, conflict])
 })
 
 test("keeps separate VIN clues and excludes conflicting VIN fields in a single lot", () => {

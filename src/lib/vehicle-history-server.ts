@@ -123,10 +123,12 @@ async function decodeVin(vin: string, sources: HistorySources): Promise<{ check:
     })
     if (!fields.length) return { check: { title, source, status: "empty", summary: "В каталоге vPIC нет характеристик для этого VIN." } }
     const identity = { make: shortText(row.Make), model: shortText(row.Model), modelYear: shortText(row.ModelYear) }
+    const modelMatches = row.ErrorCode === "0" && identity.make && identity.model && /^\d{4}$/.test(identity.modelYear)
     return {
-      identity: row.ErrorCode === "0" && identity.make && identity.model && /^\d{4}$/.test(identity.modelYear) ? identity : undefined,
+      identity: modelMatches ? identity : undefined,
       check: {
         title, source, status: "found", fields,
+        vehicleName: modelMatches ? `${identity.make} ${identity.model} · ${identity.modelYear}` : undefined,
         summary: row.ErrorCode === "0" ? "Характеристики из каталога производителя." : "Расшифровка частичная. Сверьте характеристики с документами.",
       },
     }
@@ -255,8 +257,12 @@ async function resolvePlate(plate: string, registry: NonNullable<HistorySources[
     const plateMatch = parseHistoryIdentifier(data.licensePlate)
     const vinMatch = parseHistoryIdentifier(data.vin)
     if (data.success === 1 && plateMatch?.type === "plate" && plateMatch.value === plate && vinMatch?.type === "vin") {
+      const brand = shortText(data.brand)
+      const model = shortText(data.model)
+      const year = shortText(data.year)
       return { vin: vinMatch.value, check: {
         title, source: PROVIDER, status: "found", summary: "Источник связал госномер с VIN. Сверьте VIN с документами автомобиля.",
+        vehicleName: brand && model && /^\d{4}$/.test(year) ? `${brand} ${model} · ${year}` : undefined,
         fields: [{ label: "Связанный VIN", value: vinMatch.value }],
       } as HistoryCheck }
     }

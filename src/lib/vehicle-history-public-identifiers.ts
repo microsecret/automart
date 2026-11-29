@@ -1,0 +1,42 @@
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseHistoryIdentifier, type HistoryIdentifier } from "./vehicle-history.ts"
+
+const plates = /(?<![\p{L}\p{N}])[АВЕКМНОРСТУХABEKMHOPCTYX]\s*\d{3}\s*[АВЕКМНОРСТУХABEKMHOPCTYX]{2}\s*\d{2,3}(?![\p{L}\p{N}])/giu
+const vins = /(?<![\p{L}\p{N}])[A-HJ-NPR-Z0-9]{17}(?![\p{L}\p{N}])/giu
+const plateLabel = /(?<!\p{L})(?:гос\.?\s*номер|грз|государственный\s+регистрационный\s+(?:номер|знак))\s*[:№#-]?\s*$/iu
+const vinLabel = /(?<!\p{L})(?:vin|вин)\s*[:№#-]?\s*$/iu
+
+export function plateSearchKeys(plate: string): string[] {
+  const cyrillic = "АВЕКМНОРСТУХ"
+  const latin = "ABEKMHOPCTYX"
+  const translation = plate.replace(/[АВЕКМНОРСТУХ]/g, (letter) => latin[cyrillic.indexOf(letter)])
+  return [...new Set([plate, translation].flatMap((key) => {
+    const spaced = key.replace(/^(.)(\d{3})(..)(\d{2,3})$/, "$1 $2 $3 $4")
+    const grouped = key.replace(/^(.\d{3}..)(\d{2,3})$/, "$1 $2")
+    return [key, spaced, grouped].flatMap((value) => [value, value.toLowerCase()])
+  }))]
+}
+
+function findInText(text: string, pattern: RegExp, label: RegExp, type: HistoryIdentifier["type"]) {
+  const values = new Set<string>()
+  const labeled = new Set<string>()
+  for (const match of text.matchAll(pattern)) {
+    const identifier = parseHistoryIdentifier(match[0])
+    if (identifier?.type !== type || type === "vin" && (!/[A-Z]/.test(identifier.value) || !/\d/.test(identifier.value))) continue
+    values.add(identifier.value)
+    if (label.test(text.slice(Math.max(0, match.index - 75), match.index))) labeled.add(identifier.value)
+  }
+  return { values, labeled }
+}
+
+export function matchPublicVehicle(text: string, query: HistoryIdentifier): { archivedVin?: string } | null {
+  const plateMatches = findInText(text, plates, plateLabel, "plate")
+  const vinMatches = findInText(text, vins, vinLabel, "vin")
+  const match = query.type === "plate" ? plateMatches.labeled : vinMatches.labeled
+  if (!match.has(query.value)) return null
+  if (query.type === "plate" && plateMatches.values.size === 1 && vinMatches.values.size === 1 && vinMatches.labeled.size === 1) {
+    const [archivedVin] = vinMatches.labeled
+    return { archivedVin }
+  }
+  return {}
+}

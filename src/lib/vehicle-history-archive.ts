@@ -65,7 +65,7 @@ export function createVehicleArchive(payload: unknown) {
         { label: "Дата сохранения записи", value: row.indexedOn.split("-").reverse().join(".") },
         ...(query.type === "plate" && row.vin ? [{ label: "VIN из публикации", value: row.vin }] : []),
       ],
-      evidence: { href: row.url, label: row.source === "alfaleasing" ? "Открыть каталог площадки" : "Открыть страницу площадки" },
+      evidence: row.source === "alfaleasing" ? undefined : { href: row.url, label: "Архивная карточка" },
     }))
     if (matches.length > 6) {
       results.push({
