@@ -4,7 +4,7 @@ export const historySections = {
   insurance: { title: "Страхование", hint: "Полисы и страховые случаи", relation: "VIN" },
   listings: { title: "Объявления", hint: "История размещений", relation: "VIN" },
   finance: { title: "Залоги и лизинг", hint: "Записи реестра уведомлений", relation: "VIN" },
-  specs: { title: "Характеристики", hint: "Марка, модель, двигатель", relation: "VIN" },
+  specs: { title: "Характеристики", hint: "Марка, модель, отзывные кампании", relation: "VIN" },
 } as const
 
 export type HistorySection = keyof typeof historySections

@@ -23,7 +23,7 @@ const printOrder = ["identity", "specs", "traffic", "finance", "insurance", "lis
 const sourceLinks: Partial<Record<HistorySection, { href: string; label: string }>> = {
   traffic: { href: "https://www.gosuslugi.ru/600308/1/form", label: "Проверить ДТП на Госуслугах" },
   finance: { href: "https://www.reestr-zalogov.ru/search/index", label: "Открыть реестр залогов ФНП" },
-  specs: { href: "https://vpic.nhtsa.dot.gov/decoder/", label: "Открыть каталог vPIC" },
+  specs: { href: "https://easy.gost.ru/", label: "Реестр отзывных кампаний Росстандарта" },
 }
 
 function reportTime(report: HistoryReport) {

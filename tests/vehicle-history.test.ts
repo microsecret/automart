@@ -4,6 +4,8 @@ import test from "node:test"
 import { historyDemo, parseHistoryIdentifier, sectionStatus } from "../src/lib/vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { createRegistryProxyPool, parseRegistryProxies, registryConnectionFailed, RegistryConnectionError } from "../src/lib/vehicle-history-proxy.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
@@ -98,4 +100,73 @@ test("never marks absent, mismatched or failed source responses as clean", async
   assert.equal(report.sections.finance[0].status, "unavailable")
   assert.equal(sectionStatus([]), "not_checked")
   assert.equal(historyDemo.demo, true)
+})
+
+test("Russian VIN recalls and US model recalls remain distinct in reports", async () => {
+  const report = await collectVehicleHistory({ type: "vin", value: vin }, {
+    decode: async () => vpic,
+    russianRecalls: async (identifier) => `<p>VIN код ${identifier} не найден среди отзывных кампаний</p>`,
+    recalls: async (identity) => {
+      assert.deepEqual(identity, { make: "HONDA", model: "Accord", modelYear: "2003" })
+      return { Count: 1, results: [{ Make: "HONDA", Model: "ACCORD", ModelYear: "2003", NHTSACampaignNumber: "04V176000", Component: "POWER TRAIN" }] }
+    },
+  })
+  assert.deepEqual(report.sections.specs.map(({ status }) => status), ["found", "empty", "found"])
+  assert.match(report.sections.specs[2].summary, /Применимость к этому VIN/)
+  assert.equal(report.sections.specs[2].fields?.at(-1)?.label, "04V176000")
+})
+
+test("an official campaign block is recognized and failed/mismatched recall responses never become empty", async () => {
+  const build = (html: string) => collectVehicleHistory({ type: "vin", value: vin }, {
+    decode: async () => ({ Results: [{ ...vpic.Results[0], ErrorCode: "6" }] }),
+    russianRecalls: async () => html,
+    recalls: async () => assert.fail("Do not query recalls by an unconfirmed make/model/year"),
+  })
+  const found = await build('<div class="card view-revocamp">Кампания</div>')
+  assert.equal(found.sections.specs[1].status, "found")
+  assert.equal(found.sections.specs[2].status, "not_checked")
+  const mismatch = await build("<p>VIN код X7TEST00000000001 не найден среди отзывных кампаний</p>")
+  assert.equal(mismatch.sections.specs[1].status, "unavailable")
+  const blocked = await build("<html><title>Service unavailable</title></html>")
+  assert.equal(blocked.sections.specs[1].status, "unavailable")
+})
+
+test("registry proxy routes validate schemes and preserve explicit default ports", () => {
+  const first = "http://audit:secret@localhost:80"
+  const second = "socks5h://audit:secret@localhost:1080"
+  assert.deepEqual(parseRegistryProxies(`${first}, ${second}, ${first}`, undefined), [first, second])
+  assert.deepEqual(parseRegistryProxies("", second), [second])
+  for (const raw of ["file:///tmp/x", "https://localhost", "http://localhost:80/api", "http://localhost:80?path"]) {
+    assert.throws(() => parseRegistryProxies(raw, undefined), /^Error: Invalid registry proxy route$/)
+  }
+})
+
+test("registry switches only for failures before TLS and pauses dead routes", async () => {
+  let now = 1_000
+  const request = createRegistryProxyPool(["primary", "secondary"], () => now)
+  const attempts: [string, number][] = []
+  const attempt = async (proxy: string, remaining: number) => {
+    attempts.push([proxy, remaining])
+    if (proxy === "primary") {
+      now += 300
+      throw new RegistryConnectionError()
+    }
+    return "ok"
+  }
+  assert.equal(await request(1_000, attempt), "ok")
+  assert.deepEqual(attempts, [["primary", 1_000], ["secondary", 700]])
+  await request(1_000, attempt)
+  assert.deepEqual(attempts.at(-1), ["secondary", 1_000])
+  now += 300_001
+  const order: string[] = []
+  await assert.rejects(request(1_000, async (proxy) => {
+    order.push(proxy)
+    throw new Error("upstream 429")
+  }), /upstream 429/)
+  assert.deepEqual(order, ["primary"])
+  assert.equal(registryConnectionFailed(28, 0, 200, 0), true)
+  assert.equal(registryConnectionFailed(56, 0, 407, 0), true)
+  assert.equal(registryConnectionFailed(28, 0, 200, 0.04), false)
+  assert.equal(registryConnectionFailed(22, 429, 200, 0.04), false)
+  assert.equal(registryConnectionFailed(60, 0, 200, 0), false)
 })

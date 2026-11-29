@@ -1,13 +1,18 @@
 import { execFile } from "node:child_process"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier, type HistoryReport } from "./vehicle-history.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { createRegistryProxyPool, parseRegistryProxies, registryConnectionFailed, RegistryConnectionError } from "./vehicle-history-proxy.ts"
 
 const MAX_SOURCE_BYTES = 256 * 1024
 const PROVIDER = "AvtoVinCod"
 type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score"
 type JsonRecord = Record<string, unknown>
+type ModelIdentity = { make: string; model: string; modelYear: string }
 type HistorySources = {
   decode: (vin: string) => Promise<unknown>
+  recalls?: (identity: ModelIdentity) => Promise<unknown>
+  russianRecalls?: (vin: string) => Promise<string>
   registry?: (method: ProviderMethod, identifier: string) => Promise<unknown>
 }
 
@@ -23,9 +28,11 @@ function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
 
-async function readJson(url: URL, timeout: number, token?: string): Promise<unknown> {
+async function readSource(url: URL, timeout: number, token?: string, form?: URLSearchParams): Promise<string> {
   const response = await fetch(url, {
-    headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    method: form ? "POST" : "GET",
+    body: form,
+    headers: { Accept: form ? "text/html" : "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
@@ -47,16 +54,15 @@ async function readJson(url: URL, timeout: number, token?: string): Promise<unkn
     }
     chunks.push(value)
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  return Buffer.concat(chunks).toString("utf8")
+}
+
+async function readJson(url: URL, timeout: number, token?: string): Promise<unknown> {
+  return JSON.parse(await readSource(url, timeout, token))
 }
 
 function readRegistryThroughProxy(url: URL, timeout: number, token: string, rawProxy: string): Promise<unknown> {
-  const proxy = new URL(rawProxy)
-  const hasExplicitPort = /^[a-z][a-z\d+.-]*:\/\/[^/?#]+:\d+\/?$/i.test(rawProxy)
-  if (!["http:", "https:", "socks5:", "socks5h:"].includes(proxy.protocol)
-    || !proxy.hostname || !hasExplicitPort || !["", "/"].includes(proxy.pathname) || proxy.search || proxy.hash
-    || /\s/.test(rawProxy)
-    || !/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid registry connection settings")
+  if (!/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid registry token settings")
   // curl receives URLs and credentials on stdin so they stay out of process arguments.
   const config = [
     `url = ${JSON.stringify(url.href)}`,
@@ -68,11 +74,17 @@ function readRegistryThroughProxy(url: URL, timeout: number, token: string, rawP
     const child = execFile(process.platform === "win32" ? "curl.exe" : "/usr/bin/curl", [
       "--disable", "--config", "-", "--silent", "--fail",
       "--proto", "=https", "--noproxy", "", "--max-time", String(timeout / 1000),
-      "--write-out", "\n%{http_code}",
+      "--connect-timeout", String(Math.min(4, timeout / 1000)),
+      "--write-out", "\n%{http_code} %{http_connect} %{time_appconnect}",
     ], { maxBuffer: MAX_SOURCE_BYTES, timeout: timeout + 1_000, windowsHide: true }, (error, stdout) => {
-      if (error) return reject(new Error("Registry request failed"))
       const statusAt = stdout.lastIndexOf("\n")
-      const status = Number(stdout.slice(statusAt + 1))
+      const [status, connect, tlsSeconds] = stdout.slice(statusAt + 1).split(" ").map(Number)
+      if (error) {
+        if (statusAt >= 0 && Number.isFinite(tlsSeconds) && registryConnectionFailed(Number(error.code), status, connect, tlsSeconds)) {
+          return reject(new RegistryConnectionError("Registry connection failed"))
+        }
+        return reject(new Error("Registry request failed"))
+      }
       if (statusAt < 0 || status < 200 || status >= 300 || !Number.isFinite(status)) return reject(new Error("Registry request failed"))
       try {
         resolve(JSON.parse(stdout.slice(0, statusAt)))
@@ -87,6 +99,25 @@ function readRegistryThroughProxy(url: URL, timeout: number, token: string, rawP
 
 export const vehicleHistorySources: HistorySources = {
   decode: (vin) => readJson(new URL(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`), 9_000),
+  recalls(identity) {
+    const url = new URL("https://api.nhtsa.gov/recalls/recallsByVehicle")
+    url.search = new URLSearchParams(identity).toString()
+    return readJson(url, 7_000)
+  },
+  russianRecalls: (vin) => readSource(new URL("https://easy.gost.ru/"), 8_000, undefined, new URLSearchParams({ vin })),
+}
+
+let registryProxyConfig: { key: string; pool: ReturnType<typeof createRegistryProxyPool> | null } | undefined
+
+function configuredRegistryProxy() {
+  const current = process.env.VEHICLE_HISTORY_REGISTRY_PROXIES
+  const legacy = process.env.VEHICLE_HISTORY_REGISTRY_PROXY
+  const key = JSON.stringify([current, legacy])
+  if (registryProxyConfig?.key === key) return registryProxyConfig.pool
+  const routes = parseRegistryProxies(current, legacy)
+  const pool = routes.length ? createRegistryProxyPool(routes) : null
+  registryProxyConfig = { key, pool }
+  return pool
 }
 
 export function historyRegistryEnabled() {
@@ -102,8 +133,8 @@ export function configuredHistorySources(): HistorySources {
       const url = new URL(`https://api.avtovincod.ru/${method}`)
       url.searchParams.set(method === "gos2vin" ? "plate" : "vin", identifier)
       const timeout = method === "gos2vin" ? 21_000 : 27_000
-      const proxy = process.env.VEHICLE_HISTORY_REGISTRY_PROXY?.trim()
-      return proxy ? readRegistryThroughProxy(url, timeout, token, proxy) : readJson(url, timeout, token)
+      const pool = configuredRegistryProxy()
+      return pool ? pool(timeout, (proxy, remaining) => readRegistryThroughProxy(url, remaining, token, proxy)) : readJson(url, timeout, token)
     },
   }
 }
@@ -116,13 +147,13 @@ function unchecked(title: string, summary: string, source = "Источник н
   return { title, source, status: "not_checked", summary }
 }
 
-async function decodeVin(vin: string, sources: HistorySources): Promise<HistoryCheck> {
+async function decodeVin(vin: string, sources: HistorySources): Promise<{ check: HistoryCheck; identity?: ModelIdentity }> {
   const title = "Расшифровка VIN"
   const source = "NHTSA vPIC"
   try {
     const { Results } = record(await sources.decode(vin))
     const row = record(Array.isArray(Results) ? Results[0] : null)
-    if (row.VIN !== vin) return unavailable(title, source)
+    if (row.VIN !== vin) return { check: unavailable(title, source) }
     const keys = {
       Make: "Марка", Model: "Модель", ModelYear: "Модельный год",
       BodyClass: "Кузов", FuelTypePrimary: "Топливо", DisplacementL: "Объём двигателя, л", PlantCountry: "Страна сборки",
@@ -135,14 +166,86 @@ async function decodeVin(vin: string, sources: HistorySources): Promise<HistoryC
       }
       return value ? [{ label, value }] : []
     })
-    if (!fields.length) return { title, source, status: "empty", summary: "В каталоге vPIC нет характеристик для этого VIN." }
+    if (!fields.length) return { check: { title, source, status: "empty", summary: "В каталоге vPIC нет характеристик для этого VIN." } }
+    const identity = { make: shortText(row.Make), model: shortText(row.Model), modelYear: shortText(row.ModelYear) }
     return {
-      title, source, status: "found", fields,
-      summary: row.ErrorCode === "0" ? "Характеристики из каталога производителя." : "Расшифровка частичная. Сверьте характеристики с документами.",
+      identity: row.ErrorCode === "0" && identity.make && identity.model && /^\d{4}$/.test(identity.modelYear) ? identity : undefined,
+      check: {
+        title, source, status: "found", fields,
+        summary: row.ErrorCode === "0" ? "Характеристики из каталога производителя." : "Расшифровка частичная. Сверьте характеристики с документами.",
+      },
     }
   } catch {
-    return unavailable(title, source)
+    return { check: unavailable(title, source) }
   }
+}
+
+const US_RECALLS = "Отзывные кампании по модели в США"
+const RU_RECALLS = "Отзывные кампании по VIN в России"
+
+async function modelRecalls(identity: ModelIdentity | undefined, recalls: NonNullable<HistorySources["recalls"]>): Promise<HistoryCheck> {
+  const source = "NHTSA Recalls"
+  if (!identity) return unchecked(US_RECALLS, "Для поиска нужно подтвердить марку, модель и модельный год.", source)
+  try {
+    const data = record(await recalls(identity))
+    if (!Array.isArray(data.results) || data.Count !== data.results.length) return unavailable(US_RECALLS, source)
+    const entries = data.results.map(record)
+    const same = (left: unknown, right: string) => shortText(left).toUpperCase() === right.toUpperCase()
+    if (entries.some((entry) => !same(entry.Make, identity.make) || !same(entry.Model, identity.model)
+      || !same(entry.ModelYear, identity.modelYear))) return unavailable(US_RECALLS, source)
+    const fields = [
+      { label: "Модель", value: `${identity.make} ${identity.model} · ${identity.modelYear}` },
+      { label: "Найдено кампаний", value: String(entries.length) },
+    ]
+    const shown = new Set<string>()
+    for (const entry of entries) {
+      const id = shortText(entry.NHTSACampaignNumber)
+      if (!/^[A-Z0-9-]{5,24}$/.test(id) || shown.has(id)) continue
+      fields.push({ label: id, value: shortText(entry.Component) || "Отзывная кампания" })
+      shown.add(id)
+      if (shown.size === 4) break
+    }
+    return {
+      title: US_RECALLS, source, fields, status: entries.length ? "found" : "empty",
+      summary: "Сведения по марке, модели и году для рынка США. Применимость к этому VIN и выполнение работ нужно проверять отдельно.",
+    }
+  } catch {
+    return unavailable(US_RECALLS, source)
+  }
+}
+
+async function russianRecallCheck(vin: string, recall: NonNullable<HistorySources["russianRecalls"]>): Promise<HistoryCheck> {
+  const source = "Росстандарт"
+  try {
+    const html = await recall(vin)
+    const noResults = /^\s*<p>\s*VIN код ([A-HJ-NPR-Z0-9]{17}) не найден среди отзывных кампаний\s*<\/p>\s*$/i.exec(html)
+    if (noResults?.[1] === vin) {
+      return { title: RU_RECALLS, source, status: "empty", summary: "Росстандарт вернул ответ без записей по этому VIN." }
+    }
+    const campaigns = html.match(/<div\b[^>]*\bclass\s*=\s*["'][^"']*\bview-revocamp\b[^"']*["'][^>]*>/gi)?.length ?? 0
+    if (!campaigns) return unavailable(RU_RECALLS, source)
+    return {
+      title: RU_RECALLS, source, status: "found", summary: "В реестре есть кампании по VIN. Статус работ можно сверить в карточках Росстандарта.",
+      fields: [{ label: "Найдено кампаний", value: String(campaigns) }],
+    }
+  } catch {
+    return unavailable(RU_RECALLS, source)
+  }
+}
+
+async function technicalChecks(vin: string | null, sources: HistorySources) {
+  const noVin = "Для проверки нужен VIN из документов."
+  const specifications = vin ? decodeVin(vin, sources) : Promise.resolve({ check: unchecked("Расшифровка VIN", noVin, "NHTSA vPIC"), identity: undefined })
+  const recalls = sources.recalls
+  const [decoded, russian, us] = await Promise.all([
+    specifications,
+    sources.russianRecalls && (vin ? russianRecallCheck(vin, sources.russianRecalls) : unchecked(RU_RECALLS, noVin, "Росстандарт")),
+    recalls && specifications.then(({ identity }) => modelRecalls(identity, recalls)),
+  ])
+  const checks = [decoded.check]
+  if (russian) checks.push(russian)
+  if (us) checks.push(us)
+  return checks
 }
 
 async function resolvePlate(plate: string, registry: NonNullable<HistorySources["registry"]>) {
@@ -238,12 +341,12 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   const noVin = "Для проверки нужен VIN из документов."
   const missingRegistry = "Автоматический доступ к этому источнику пока недоступен."
   const [specs, accidents, restrictions, pledge] = await Promise.all([
-    vin ? decodeVin(vin, sources) : unchecked("Расшифровка VIN", noVin, "NHTSA vPIC"),
+    technicalChecks(vin, sources),
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin),
   ])
-  sections.specs.push(specs)
+  sections.specs.push(...specs)
   sections.traffic.push(accidents, restrictions)
   sections.finance.push(pledge, unchecked("Кредит и лизинг", "Автоматическая проверка кредитов и лизинга пока недоступна."))
   return { query, vin, checkedAt: new Date().toISOString(), sections }
