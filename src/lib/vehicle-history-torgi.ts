@@ -41,16 +41,18 @@ export function parseTorgiPublications(input: unknown, query: HistoryIdentifier)
     if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}T/.test(date)) {
       fields.push({ label: "Дата извещения", value: date.slice(0, 10).split("-").reverse().join(".") })
     }
+    let archivedVin: string | undefined
     if (query.type === "plate") {
       const facts = Array.isArray(row.characteristics) ? row.characteristics.map(record) : []
       const vins = facts.filter(({ code }) => code === "vin").map(({ characteristicValue }) => parseHistoryIdentifier(characteristicValue))
       const vin = vins[0]
       if (vin?.type === "vin" && vins.every((value) => value?.value === vin.value)) {
-        fields.push({ label: "VIN, указанный в извещении", value: vin.value })
+        archivedVin = vin.value
+        fields.push({ label: "VIN, указанный в извещении", value: archivedVin })
       }
     }
     return {
-      title: `Лот государственных торгов ${row.id}`, source, status: "found", fields,
+      title: `Лот государственных торгов ${row.id}`, source, status: "found", fields, archivedVin,
       summary: query.type === "vin"
         ? "Структурированное поле VIN совпало в публичном извещении. Карточка фиксирует публикацию лота."
         : "Госномер совпал в публичном извещении. Запись относится к дате публикации лота. Сверьте текущий VIN с документами.",

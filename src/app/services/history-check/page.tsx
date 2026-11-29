@@ -71,6 +71,10 @@ function ReportPrint({ report }: { report: HistoryReport }) {
         <p>{reportTime(report)}</p>
       </header>
       {report.demo && <p className={styles.printNote}>Демонстрация с вымышленными данными.</p>}
+      {report.plateChecks?.length ? <section className={styles.printSection}>
+        <h2>Публикации по госномеру</h2>
+        {report.plateChecks.map((check) => <CheckDetails check={check} key={check.title} />)}
+      </section> : null}
       {printOrder.map((id) => (
         <section key={id} className={styles.printSection}>
           <h2>{historySections[id].title}</h2>
@@ -85,7 +89,7 @@ function ReportPrint({ report }: { report: HistoryReport }) {
 export default function HistoryCheckPage() {
   const { status } = useSession()
   const [value, setValue] = useState("")
-  const [report, setReport] = useState<HistoryReport | null>(historyDemo)
+  const [report, setReport] = useState<HistoryReport | null>(null)
   const [active, setActive] = useState<HistorySection>("traffic")
   const [pending, setPending] = useState(false)
   const [issue, setIssue] = useState<FormIssue | null>(null)
@@ -106,11 +110,15 @@ export default function HistoryCheckPage() {
     })
   }
 
-  async function checkVehicle(event: FormEvent<HTMLFormElement>) {
+  function submitVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    void checkVehicle(value)
+  }
+
+  async function checkVehicle(input: string) {
     if (requestRunning.current) return
     setIssue(null)
-    const identifier = parseHistoryIdentifier(value)
+    const identifier = parseHistoryIdentifier(input)
     if (!identifier) {
       setIssue({ kind: "input", message: "Введите VIN из 17 символов или российский госномер легкового автомобиля." })
       return
@@ -131,18 +139,13 @@ export default function HistoryCheckPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier: identifier.value }),
       })
-      if (identifier.type === "plate" && !next.vin) {
-        if (sectionStatus(next.sections.listings) === "found") {
-          setReport(next)
-          setActive("listings")
-          setIssue({ kind: "plate", message: "Найдены публикации по госномеру. Для проверки истории автомобиля укажите VIN." })
-          return
-        }
-        setIssue({ kind: "plate", message: next.sections.identity[0]?.summary ?? "VIN по этому госномеру пока не получен." })
-        return
-      }
       setReport(next)
-      setActive(sectionStatus(next.sections.traffic) === "not_checked" ? "specs" : "traffic")
+      if (identifier.type === "plate" && !next.vin) {
+        setActive("identity")
+        setIssue({ kind: "plate", message: "Текущий VIN по госномеру не подтверждён." })
+      } else {
+        setActive(sectionStatus(next.sections.traffic) === "not_checked" ? "specs" : "traffic")
+      }
     } catch (caught) {
       const useVin = caught instanceof ApiClientError && caught.payload && typeof caught.payload === "object"
         && "code" in caught.payload && caught.payload.code === "PLATE_LOOKUP_UNAVAILABLE"
@@ -159,6 +162,8 @@ export default function HistoryCheckPage() {
   const linkedSource = sourceLinks[active]
   const activeSection = historySections[active]
   const isDemo = Boolean(report?.demo)
+  const archiveVins = Array.from(new Set(report?.plateChecks?.flatMap(({ archivedVin }) => archivedVin ? [archivedVin] : [])))
+    .filter((vin) => vin !== report?.vin)
 
   return (
     <section className={styles.page} aria-labelledby="vehicle-history-title">
@@ -175,7 +180,7 @@ export default function HistoryCheckPage() {
         </button>}
       </div>
 
-      <form className={styles.form} onSubmit={checkVehicle} noValidate>
+      <form className={styles.form} onSubmit={submitVehicle} noValidate>
         <div className={styles.field}>
           <label htmlFor="history-identifier">VIN или госномер</label>
           <input id="history-identifier" ref={identifierRef} type="text" value={value} onChange={(event) => {
@@ -202,7 +207,7 @@ export default function HistoryCheckPage() {
       </form>
       {issue && (issue.kind === "plate" ? (
         <div className={styles.plateNotice}>
-          <p id="history-error" role="alert">{issue.message} VIN указан в СТС и ПТС.</p>
+          <p id="history-error" role="status">{issue.message} VIN указан в СТС и ПТС.</p>
           <button className={styles.secondary} type="button" onClick={() => {
             setValue("")
             setIssue(null)
@@ -215,12 +220,26 @@ export default function HistoryCheckPage() {
       {pending && <p className={styles.hint} role="status">Запрашиваем сведения. Это может занять до минуты.</p>}
 
       {report && <>
+      {report.plateChecks?.length ? <section className={styles.plateResults} aria-labelledby="history-plate-results">
+        <h2 id="history-plate-results">Публикации по госномеру</h2>
+        <div className={styles.checks}>{report.plateChecks.map((check) => <CheckDetails check={check} key={check.title} />)}</div>
+        {archiveVins.length > 0 && <>
+          <p className={styles.hint}>Сверьте VIN из извещения с документами. Для каждого VIN можно открыть отдельный отчёт.</p>
+          <div className={styles.plateActions}>{archiveVins.map((vin) => (
+            <button className={styles.secondary} key={vin} type="button" disabled={pending || status === "loading"} onClick={() => {
+              setValue(vin)
+              void checkVehicle(vin)
+            }}>Проверить VIN {vin}</button>
+          ))}</div>
+        </>}
+      </section> : null}
       <div className={styles.workspace}>
         <div className={styles.graphColumn} ref={graphRef} tabIndex={-1}>
           <div className={styles.graphHeader}>
             <div>
-              <h2>{isDemo ? "Пример отчёта" : report.vin ? "Граф данных" : "Публикации по госномеру"}</h2>
+              <h2>{isDemo ? "Пример отчёта" : report.vin ? "Отчёт о проверке" : "Результаты проверки по госномеру"}</h2>
               <p role="status">{isDemo ? "Пример с вымышленными данными" : reportTime(report)}</p>
+              {!isDemo && report.query.type === "plate" && report.vin && <p>VIN по данным источника <b>{report.vin}</b></p>}
             </div>
             <button type="button" className={styles.pdf} disabled={!canPrint || pending} onClick={() => window.print()}>
               <IconFileDescription size={18} aria-hidden /> Сохранить PDF
@@ -244,7 +263,7 @@ export default function HistoryCheckPage() {
                   aria-pressed={active === id} aria-controls="history-source-details"
                   onClick={() => selectSection(id, true)}>
                   <Icon size={23} stroke={1.65} aria-hidden />
-                  <span><b>{section.title}</b><small>{historyStatusLabels[result]}</small></span>
+                  <span><b>{section.title}</b><small>{!isDemo && !report.vin && id !== "identity" && id !== "insurance" && result === "not_checked" ? "Требуется VIN" : historyStatusLabels[result]}</small></span>
                 </button>
               )
             })}

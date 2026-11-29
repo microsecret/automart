@@ -96,6 +96,10 @@
   color: var(--market-ink);
 }
 .plateNotice p { margin: 0; }
+.plateResults { margin-top: 1.4rem; }
+.plateResults h2 { margin: 0; font-size: 1.2rem; }
+.plateActions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
+.plateActions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .hint { color: var(--market-ink-soft); margin: .65rem 0 0; }
 .hint a, .detailHeader a { color: var(--market-primary); text-underline-offset: .2em; }
 
