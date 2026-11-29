@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier, type HistoryReport } from "./vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { createRegistryProxyPool, parseRegistryProxies, registryConnectionFailed, RegistryConnectionError } from "./vehicle-history-proxy.ts"
+import { configuredHistoryProxy, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
 
 const MAX_SOURCE_BYTES = 256 * 1024
 const PROVIDER = "AvtoVinCod"
@@ -63,42 +62,6 @@ async function readJson(url: URL, timeout: number, token?: string): Promise<unkn
   return JSON.parse(await readSource(url, timeout, token))
 }
 
-function readRegistryThroughProxy(url: URL, timeout: number, token: string, rawProxy: string): Promise<unknown> {
-  if (!/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid registry token settings")
-  // curl receives URLs and credentials on stdin so they stay out of process arguments.
-  const config = [
-    `url = ${JSON.stringify(url.href)}`,
-    `proxy = ${JSON.stringify(rawProxy)}`,
-    `header = ${JSON.stringify(`Authorization: Bearer ${token}`)}`,
-    'header = "Accept: application/json"',
-  ].join("\n")
-  return new Promise((resolve, reject) => {
-    const child = execFile(process.platform === "win32" ? "curl.exe" : "/usr/bin/curl", [
-      "--disable", "--config", "-", "--silent", "--fail",
-      "--proto", "=https", "--noproxy", "", "--max-time", String(timeout / 1000),
-      "--connect-timeout", String(Math.min(4, timeout / 1000)),
-      "--write-out", "\n%{http_code} %{http_connect} %{time_appconnect}",
-    ], { maxBuffer: MAX_SOURCE_BYTES, timeout: timeout + 1_000, windowsHide: true }, (error, stdout) => {
-      const statusAt = stdout.lastIndexOf("\n")
-      const [status, connect, tlsSeconds] = stdout.slice(statusAt + 1).split(" ").map(Number)
-      if (error) {
-        if (statusAt >= 0 && Number.isFinite(tlsSeconds) && registryConnectionFailed(Number(error.code), status, connect, tlsSeconds)) {
-          return reject(new RegistryConnectionError("Registry connection failed"))
-        }
-        return reject(new Error("Registry request failed"))
-      }
-      if (statusAt < 0 || status < 200 || status >= 300 || !Number.isFinite(status)) return reject(new Error("Registry request failed"))
-      try {
-        resolve(JSON.parse(stdout.slice(0, statusAt)))
-      } catch {
-        reject(new Error("Invalid registry response"))
-      }
-    })
-    child.stdin?.on("error", () => { /* execFile reports process failure. */ })
-    child.stdin?.end(config + "\n")
-  })
-}
-
 export const vehicleHistorySources: HistorySources = {
   decode: (vin) => readJson(new URL(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`), 9_000),
   recalls(identity) {
@@ -108,19 +71,6 @@ export const vehicleHistorySources: HistorySources = {
   },
   russianRecalls: (vin) => readSource(new URL("https://easy.gost.ru/"), 8_000, undefined, new URLSearchParams({ vin })),
   safetyRatings: nhtsaSafetyRatings,
-}
-
-let registryProxyConfig: { key: string; pool: ReturnType<typeof createRegistryProxyPool> | null } | undefined
-
-function configuredRegistryProxy() {
-  const current = process.env.VEHICLE_HISTORY_REGISTRY_PROXIES
-  const legacy = process.env.VEHICLE_HISTORY_REGISTRY_PROXY
-  const key = JSON.stringify([current, legacy])
-  if (registryProxyConfig?.key === key) return registryProxyConfig.pool
-  const routes = parseRegistryProxies(current, legacy)
-  const pool = routes.length ? createRegistryProxyPool(routes) : null
-  registryProxyConfig = { key, pool }
-  return pool
 }
 
 export function historyRegistryEnabled() {
@@ -136,8 +86,8 @@ export function configuredHistorySources(): HistorySources {
       const url = new URL(`https://api.avtovincod.ru/${method}`)
       url.searchParams.set(method === "gos2vin" ? "plate" : "vin", identifier)
       const timeout = method === "gos2vin" ? 21_000 : 27_000
-      const pool = configuredRegistryProxy()
-      return pool ? pool(timeout, (proxy, remaining) => readRegistryThroughProxy(url, remaining, token, proxy)) : readJson(url, timeout, token)
+      const pool = configuredHistoryProxy("registry")
+      return pool ? pool(timeout, (proxy, remaining) => readHistoryCurlJson(url, remaining, proxy, { token })) : readJson(url, timeout, token)
     },
   }
 }

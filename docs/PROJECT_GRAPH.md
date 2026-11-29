@@ -30,6 +30,7 @@ flowchart LR
   Vpic --> NhtsaRatings["NHTSA NCAP ratings"]
   History --> Gost["Rosstandart recalls by VIN"]
   History --> PublishedVehicles["Public LeWheel listings and auctions by VIN"]
+  History --> PublicTorgi["Public Torgi publications by exact VIN"]
   History --> Registry["Optional AvtoVinCod by plate and VIN"]
   SEO --> LandingMetadata["Canonical category and service landing metadata"]
 ```

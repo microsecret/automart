@@ -6,6 +6,8 @@ import { historyDemo, parseHistoryIdentifier, sectionStatus } from "../src/lib/v
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { createRegistryProxyPool, parseRegistryProxies, registryConnectionFailed, RegistryConnectionError } from "../src/lib/vehicle-history-proxy.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseTorgiPublications } from "../src/lib/vehicle-history-torgi.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
@@ -136,6 +138,19 @@ test("publications use the resolved VIN and model ratings stay in the technical 
   assert.equal(report.sections.listings[0].evidence?.href, "/listings/vehicle/test")
   assert.equal(report.sections.specs[1].source, "NHTSA NCAP")
   assert.ok(report.sections.traffic.every(({ source }) => source !== "NHTSA NCAP"))
+})
+
+test("official auction results require an exact, unambiguous structured VIN", () => {
+  const id = "24000001340000000121_1"
+  const matching = { id, characteristics: [{ code: "vin", characteristicValue: vin.toLowerCase() }] }
+  const loose = { id, lotDescription: `Автомобиль, VIN ${vin}`, characteristics: [{ code: "vin", characteristicValue: "JTDKBRFU503012345" }] }
+  const conflicting = { ...matching, characteristics: [...matching.characteristics, ...loose.characteristics] }
+  const report = parseTorgiPublications({ content: [matching, loose, conflicting], totalElements: 3 }, vin)
+  assert.equal(report.length, 1)
+  assert.equal(report[0].evidence?.href, `https://torgi.gov.ru/new/public/lots/lot/${id}`)
+  assert.equal(parseTorgiPublications({ content: [loose], totalElements: 1 }, vin)[0].status, "not_checked")
+  assert.equal(parseTorgiPublications({ content: [], totalElements: 0 }, vin)[0].status, "empty")
+  assert.equal(parseTorgiPublications({ content: [matching], totalElements: 0 }, vin)[0].status, "unavailable")
 })
 
 test("an official campaign block is recognized and failed/mismatched recall responses never become empty", async () => {
