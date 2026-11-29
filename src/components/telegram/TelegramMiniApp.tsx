@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { resolveStartRoute } from "@/lib/telegram-start-route"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { signIn } from "next-auth/react"
 import Link from "next/link"
 import { Box, Loader, Stack, Text } from "@mantine/core"
@@ -44,6 +44,7 @@ export default function TelegramMiniApp() {
      Тогда кнопка «назад» в Telegram возвращает к предыдущей вкладке, а
      не закрывает приложение — как в любом мобильном приложении. */
   const rawTab = useSearchParams().get("tab")
+  const router = useRouter()
   const tab = rawTab === "auctions" || rawTab === "news" || rawTab === "chats" ? rawTab : "vehicles"
   /* Смена вкладки начинается сверху.
 
@@ -119,7 +120,7 @@ export default function TelegramMiniApp() {
           // history. The return bar must not step into an external predecessor.
           const destination = new URL(startRoute, window.location.origin)
           destination.searchParams.set("tgEntry", "1")
-          window.location.replace(`${destination.pathname}${destination.search}`)
+          router.replace(`${destination.pathname}${destination.search}`)
           return
         }
 
@@ -135,7 +136,7 @@ export default function TelegramMiniApp() {
     return () => {
       disposed = true
     }
-  }, [])
+  }, [router])
 
   /* Лента показывается, не дожидаясь входа.
 

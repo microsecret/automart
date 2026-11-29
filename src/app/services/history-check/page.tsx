@@ -154,7 +154,8 @@ export default function HistoryCheckPage() {
             setValue(event.target.value)
             setError("")
           }} placeholder="17 символов VIN или А123ВС77" autoComplete="off" spellCheck={false} maxLength={32}
-          aria-describedby={error ? "history-error" : undefined} aria-invalid={Boolean(error)} disabled={pending} />
+          autoCapitalize="characters" enterKeyHint="search" aria-describedby={error ? "history-error" : undefined}
+          aria-invalid={Boolean(error)} disabled={pending} />
         </div>
         <button className={styles.primary} type="submit" disabled={pending || status === "loading"}>
           <IconSearch size={19} aria-hidden />{pending ? "Проверяем…" : "Проверить"}

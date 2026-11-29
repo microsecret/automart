@@ -19,6 +19,7 @@
    компилятора. Адрес размещения объявления совпадает с реестром
    навигации, и тест это сторожит. */
 export const CREATE_VEHICLE_ROUTE = "/listings/create/vehicle"
+export const VEHICLE_HISTORY_MINI_APP_ROUTE = "/services/history-check?from=telegram"
 
 /* Куда вести, если человек пришёл по кнопке из бота.
 
@@ -35,6 +36,7 @@ const START_PARAM_ROUTES: Record<string, string> = {
   promote: "/dashboard?tab=listings&from=telegram",
   dashboard: "/dashboard?from=telegram",
   promo: "/auctions?from=telegram",
+  history: VEHICLE_HISTORY_MINI_APP_ROUTE,
   /* Вход ради топлива.
 
      Приглашение на карте АЗС давно звало сюда ссылкой `?startapp=fuel`,
@@ -82,8 +84,7 @@ export function resolveStartRoute(initData: string, search = ""): string | null 
     )?.trim()
     if (!startParam) return null
 
-    const known = START_PARAM_ROUTES[startParam]
-    if (known) return known
+    if (Object.hasOwn(START_PARAM_ROUTES, startParam)) return START_PARAM_ROUTES[startParam]
 
     const listing = startParam.match(LISTING_PARAM)
     if (listing) return `/listings/vehicle/${listing[1]}?from=telegram`

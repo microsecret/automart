@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { IconArrowRight } from "@tabler/icons-react"
 import { CREATE_VEHICLE_HREF } from "@/lib/navigation-registry"
+import { VEHICLE_HISTORY_MINI_APP_ROUTE } from "@/lib/telegram-start-route"
 import { tapFeedback } from "@/lib/telegram-webapp"
 
 /**
@@ -21,11 +22,11 @@ type Story = { key: string; label: string; href: string; image: string; signedOn
 
 const STORIES: readonly Story[] = [
   { key: "auctions", label: "Аукционы", href: "/telegram?tab=auctions", image: "auctions" },
+  { key: "history", label: "Проверка", href: VEHICLE_HISTORY_MINI_APP_ROUTE, image: "history" },
   { key: "sell", label: "Продать", href: `${CREATE_VEHICLE_HREF}?source=telegram`, image: "sell", signedOnly: true },
   { key: "promotions", label: "Продвижение", href: "/dashboard?tab=payments&from=telegram", image: "/images/ui/navigation-v1/wallet-96.webp", signedOnly: true },
   { key: "parts", label: "Запчасти", href: "/catalogs?from=telegram", image: "parts" },
   { key: "fuel", label: "Заправки", href: "/services/fuel-map?from=telegram", image: "fuel" },
-  { key: "history", label: "Проверка", href: "/services/history-check?from=telegram", image: "history" },
   { key: "garage", label: "Гараж", href: "/dashboard?tab=garage&from=telegram", image: "garage" },
   { key: "deliveries", label: "Доставка", href: "/dashboard/deliveries?from=telegram", image: "deliveries" },
 ]

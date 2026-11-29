@@ -52,13 +52,15 @@ async function readJson(url: URL, timeout: number, token?: string): Promise<unkn
 
 function readRegistryThroughProxy(url: URL, timeout: number, token: string, rawProxy: string): Promise<unknown> {
   const proxy = new URL(rawProxy)
+  const hasExplicitPort = /^[a-z][a-z\d+.-]*:\/\/[^/?#]+:\d+\/?$/i.test(rawProxy)
   if (!["http:", "https:", "socks5:", "socks5h:"].includes(proxy.protocol)
-    || !proxy.hostname || !proxy.port || !["", "/"].includes(proxy.pathname) || proxy.search || proxy.hash
+    || !proxy.hostname || !hasExplicitPort || !["", "/"].includes(proxy.pathname) || proxy.search || proxy.hash
+    || /\s/.test(rawProxy)
     || !/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid registry connection settings")
   // curl receives URLs and credentials on stdin so they stay out of process arguments.
   const config = [
     `url = ${JSON.stringify(url.href)}`,
-    `proxy = ${JSON.stringify(proxy.href)}`,
+    `proxy = ${JSON.stringify(rawProxy)}`,
     `header = ${JSON.stringify(`Authorization: Bearer ${token}`)}`,
     'header = "Accept: application/json"',
   ].join("\n")

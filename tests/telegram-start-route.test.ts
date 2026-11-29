@@ -31,6 +31,7 @@ test("чужая строка в параметре никуда не уводи
      перенаправлением внутри приложения. */
   assert.equal(resolveStartRoute("start_param=fuelsub_../../admin"), null)
   assert.equal(resolveStartRoute("start_param=https://evil.example"), null)
+  assert.equal(resolveStartRoute("start_param=__proto__"), null)
   assert.equal(resolveStartRoute("start_param=unknown"), null)
 })
 
@@ -53,6 +54,11 @@ test("параметр берётся и из адреса страницы", ()
 
 test("без параметра никуда не уводим", () => {
   assert.equal(resolveStartRoute(""), null)
+})
+
+test("ссылка бота открывает проверку авто с оболочкой Mini App", () => {
+  assert.equal(resolveStartRoute("start_param=history"), "/services/history-check?from=telegram")
+  assert.equal(resolveStartRoute("", "?start=history"), "/services/history-check?from=telegram")
 })
 
 test("адрес размещения объявления не разошёлся с реестром навигации", () => {
