@@ -3,15 +3,24 @@ import { formatDate, formatMileage, formatPrice } from "@/lib/format"
 import { publicListingWhere } from "@/lib/listing-lifecycle"
 import { parseMarketplaceImages } from "@/lib/media-url"
 import { prisma } from "@/lib/prisma"
-import type { HistoryCheck } from "@/lib/vehicle-history"
+import type { HistoryCheck, HistoryIdentifier } from "@/lib/vehicle-history"
+import { findArchivedPublications } from "@/lib/vehicle-history-archive"
+import { searchMetsAuctions } from "@/lib/vehicle-history-auction-search"
 import { findTorgiPublications } from "@/lib/vehicle-history-torgi"
 
 const marketplace = "Объявления LeWheel"
 const auctions = "Аукционный каталог LeWheel"
 
+export async function findExternalPublications(query: HistoryIdentifier): Promise<HistoryCheck[]> {
+  const [torgi, mets, archive] = await Promise.all([
+    findTorgiPublications(query), searchMetsAuctions(query), findArchivedPublications(query),
+  ])
+  return [...torgi, mets, ...archive]
+}
+
 export async function findVehiclePublications(vin: string): Promise<HistoryCheck[]> {
   const variants = [vin, vin.toLowerCase()]
-  const [listingResult, auctionResult, torgiResult] = await Promise.allSettled([
+  const [listingResult, auctionResult, externalResult] = await Promise.allSettled([
     prisma.listing.findFirst({
       where: { ...publicListingWhere, archivedAt: null, vehicle: { is: { vin: { in: variants } } } },
       orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
@@ -26,7 +35,7 @@ export async function findVehiclePublications(vin: string): Promise<HistoryCheck
       take: 3,
       select: { id: true, make: true, model: true, year: true, country: true, sourceLastSeenAt: true, mileage: true, lotNumber: true },
     }),
-    findTorgiPublications({ type: "vin", value: vin }),
+    findExternalPublications({ type: "vin", value: vin }),
   ])
   const results: HistoryCheck[] = []
   const vehicle = listingResult.status === "fulfilled" ? listingResult.value?.vehicle : null
@@ -78,5 +87,6 @@ export async function findVehiclePublications(vin: string): Promise<HistoryCheck
       summary: auctionResult.status === "fulfilled" ? "В текущем аукционном каталоге совпадений по VIN нет." : "Аукционный каталог не ответил.",
     })
   }
-  return torgiResult.status === "fulfilled" ? [...results, ...torgiResult.value] : results
+  if (externalResult.status === "fulfilled") results.push(...externalResult.value)
+  return results
 }

@@ -317,10 +317,33 @@ async function checkRegistry(method: keyof typeof registryTitles, vin: string, r
   }
 }
 
+async function publicationChecks(vin: string | null, getPublications: HistorySources["publications"]): Promise<HistoryCheck[]> {
+  if (vin && getPublications) {
+    try {
+      return await getPublications(vin)
+    } catch {
+      return [unavailable("Публичные карточки", "Поиск публикаций")]
+    }
+  }
+  return [unchecked("Публичные карточки по VIN", vin ? "Каталог публикаций недоступен." : "Для проверки нужен VIN из документов.", "LeWheel")]
+}
+
+async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySources): Promise<HistoryReport["archiveVinDetails"]> {
+  if (checks.some((check) => check.moreMatches)) return undefined
+  const candidates = new Set(checks.flatMap((check) => {
+    const identifier = parseHistoryIdentifier(check.archivedVin)
+    return check.status === "found" && identifier?.type === "vin" ? [identifier.value] : []
+  }))
+  if (candidates.size !== 1) return undefined
+  const [vin] = candidates
+  const [specs, publications] = await Promise.all([technicalChecks(vin, sources), publicationChecks(vin, sources.publications)])
+  return { vin, checks: [...specs, ...publications] }
+}
+
 export async function collectVehicleHistory(query: HistoryIdentifier, sources: HistorySources): Promise<HistoryReport> {
   const { registry, platePublications } = sources
   const plateChecks = query.type === "plate" && platePublications
-    ? Promise.resolve().then(() => platePublications(query)).catch(() => [unavailable("Публикации государственных торгов", "ГИС «Торги»")])
+    ? Promise.resolve().then(() => platePublications(query)).catch(() => [unavailable("Публикации по госномеру", "Поиск публикаций")])
     : undefined
   const missingRegistry = sources.registryPaused
     ? "Дневной лимит этого источника исчерпан."
@@ -347,13 +370,13 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin),
-    vin && sources.publications ? sources.publications(vin).catch(() => [unavailable("Публичные карточки", "LeWheel")])
-      : [unchecked("Публичные карточки по VIN", vin ? "Каталог публикаций недоступен." : noVin, "LeWheel")],
+    publicationChecks(vin, sources.publications),
     plateChecks,
   ])
   sections.specs.push(...specs)
   sections.listings.push(...publications)
   sections.traffic.push(accidents, restrictions)
   sections.finance.push(pledge, unchecked("Кредит и лизинг", "Автоматическая проверка кредитов и лизинга пока недоступна."))
-  return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults }
+  const archiveVinDetails = !vin && plateResults ? await getArchiveVinDetails(plateResults, sources) : undefined
+  return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails }
 }

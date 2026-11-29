@@ -75,6 +75,11 @@ function ReportPrint({ report }: { report: HistoryReport }) {
         <h2>Публикации по госномеру</h2>
         {report.plateChecks.map((check) => <CheckDetails check={check} key={check.title} />)}
       </section> : null}
+      {report.archiveVinDetails && <section className={styles.printSection}>
+        <h2>Сведения по VIN из публикации</h2>
+        <p>{report.archiveVinDetails.vin}. Текущая связь с госномером требует сверки с документами.</p>
+        {report.archiveVinDetails.checks.map((check) => <CheckDetails check={check} key={check.title} />)}
+      </section>}
       {printOrder.map((id) => (
         <section key={id} className={styles.printSection}>
           <h2>{historySections[id].title}</h2>
@@ -208,12 +213,16 @@ export default function HistoryCheckPage() {
       {issue && (issue.kind === "plate" ? (
         <div className={styles.plateNotice}>
           <p id="history-error" role="status">{issue.message} VIN указан в СТС и ПТС.</p>
-          <button className={styles.secondary} type="button" onClick={() => {
-            setValue("")
-            setIssue(null)
-            setReport(null)
-            identifierRef.current?.focus()
-          }}>Ввести VIN</button>
+          <div className={styles.plateActions}>
+            {report?.query.type === "plate" && <a className={styles.secondary} target="_blank" rel="noreferrer"
+              href={`https://vin.drom.ru/report/${encodeURIComponent(report.query.value)}/`}>Открыть превью на Дроме</a>}
+            <button className={styles.secondary} type="button" onClick={() => {
+              setValue("")
+              setIssue(null)
+              setReport(null)
+              identifierRef.current?.focus()
+            }}>Ввести VIN</button>
+          </div>
         </div>
       ) : <p className={styles.error} id="history-error" role="alert">{issue.message}</p>)}
       {signInHref && <p className={styles.hint} role="status"><Link href={signInHref}>Войдите в LeWheel</Link>, чтобы проверить автомобиль.</p>}
@@ -224,7 +233,7 @@ export default function HistoryCheckPage() {
         <h2 id="history-plate-results">Публикации по госномеру</h2>
         <div className={styles.checks}>{report.plateChecks.map((check) => <CheckDetails check={check} key={check.title} />)}</div>
         {archiveVins.length > 0 && <>
-          <p className={styles.hint}>Сверьте VIN из извещения с документами. Для каждого VIN можно открыть отдельный отчёт.</p>
+          <p className={styles.hint}>Сверьте VIN из публикации с документами. Для каждого VIN можно открыть отдельный отчёт.</p>
           <div className={styles.plateActions}>{archiveVins.map((vin) => (
             <button className={styles.secondary} key={vin} type="button" disabled={pending || status === "loading"} onClick={() => {
               setValue(vin)
@@ -233,6 +242,11 @@ export default function HistoryCheckPage() {
           ))}</div>
         </>}
       </section> : null}
+      {report.archiveVinDetails && <section className={styles.plateResults} aria-labelledby="history-archive-vin-details">
+        <h2 id="history-archive-vin-details">Сведения по VIN из публикации</h2>
+        <p className={styles.hint}><b>{report.archiveVinDetails.vin}</b> · Связь с текущим госномером требует сверки с документами.</p>
+        <div className={styles.checks}>{report.archiveVinDetails.checks.map((check) => <CheckDetails check={check} key={check.title} />)}</div>
+      </section>}
       <div className={styles.workspace}>
         <div className={styles.graphColumn} ref={graphRef} tabIndex={-1}>
           <div className={styles.graphHeader}>

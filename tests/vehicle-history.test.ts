@@ -8,6 +8,10 @@ import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 import { createRegistryProxyPool, parseRegistryProxies, registryConnectionFailed, RegistryConnectionError } from "../src/lib/vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseTorgiPublications } from "../src/lib/vehicle-history-torgi.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { createVehicleArchive } from "../src/lib/vehicle-history-archive.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseMetsSearch } from "../src/lib/vehicle-history-auction-search.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
@@ -176,17 +180,71 @@ test("an exact archived plate match is reported without resolving the current VI
     { code: "vin", characteristicValue: vin },
   ] }
   const conflict = { ...base, characteristics: [...base.characteristics, { code: "regNumber", characteristicValue: "А123ВС78" }] }
+  const queries: string[] = []
   const report = await collectVehicleHistory(query, {
-    decode: async () => assert.fail("A plate from an archival auction must not resolve current identity"),
+    decode: async (identifier) => { queries.push(identifier); return vpic },
+    registry: async (method) => {
+      queries.push(method)
+      return { success: 0, status: "not_found" }
+    },
+    publications: async (identifier) => {
+      queries.push(identifier)
+      return [{ title: "Архив по VIN", source: "Архив", status: "found", summary: "Совпадение по VIN" }]
+    },
     platePublications: async (identifier) => parseTorgiPublications({ content: [base, conflict], totalElements: 2 }, identifier),
   })
   assert.equal(report.vin, null)
+  assert.deepEqual(queries, ["gos2vin", vin, vin])
+  assert.equal(report.archiveVinDetails?.vin, vin)
+  assert.deepEqual(report.archiveVinDetails?.checks.map(({ source }) => source), ["NHTSA vPIC", "Архив"])
   assert.equal(report.plateChecks?.length, 1)
   assert.equal(report.plateChecks?.[0].status, "found")
   assert.equal(report.plateChecks?.[0].archivedVin, vin)
   assert.equal(report.plateChecks?.[0].fields?.find(({ label }) => label === "VIN, указанный в извещении")?.value, vin)
   assert.equal(sectionStatus(report.sections.listings), "not_checked")
   assert.ok(report.sections.traffic.every(({ status }) => status === "not_checked"))
+})
+
+test("conflicting or truncated archival candidates never start VIN checks", async () => {
+  const check = { title: "Лот", status: "found", source: "Архив", summary: "Архив", archivedVin: vin } as const
+  for (const matches of [[check, { ...check, archivedVin: "WVWZZZ1JZ3W386752" }], [{ ...check, moreMatches: true as const }]]) {
+    const queried: string[] = []
+    const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+      decode: async (value) => { queried.push(value); return vpic },
+      platePublications: async () => matches,
+    })
+    assert.equal(report.archiveVinDetails, undefined)
+    assert.equal(report.vin, null)
+    assert.deepEqual(queried, [])
+  }
+})
+
+test("queries the public archive by exact plate and VIN without exposing raw listing fields", () => {
+  const row = { source: "sberbank_ast", url: "https://utp.sberbank-ast.ru/Catalog/NBT/GoodsView/1/2/3/4", vin, plate, indexedOn: "2026-09-01", lot_name: "hidden" }
+  const lookup = createVehicleArchive([
+    row, row, { ...row, url: "https://another.example/item?id=7" },
+    { ...row, source: "tbankrot", url: "https://tbankrot.ru/item?id=123" },
+    { ...row, source: "alfaleasing", plate: null, url: "https://alfaleasing.ru/rasprodazha-avto-s-probegom/legkovye/" },
+  ])
+  const plateHits = lookup({ type: "plate", value: plate })
+  assert.equal(plateHits.length, 1)
+  assert.equal(plateHits[0].archivedVin, vin)
+  assert.equal(lookup({ type: "plate", value: "А123ВС78" })[0].status, "empty")
+  assert.deepEqual(lookup({ type: "vin", value: vin }).map(({ source }) => source.split(" · ")[0]), ["Сбербанк-АСТ", "Альфа-Лизинг"])
+  assert.doesNotMatch(JSON.stringify(plateHits), /lot_name|hidden|another.example/)
+})
+
+test("online auction search distinguishes empty, ambiguous and invalid pages", () => {
+  const mets = new URL("https://m-ets.ru/search?q=test")
+  const heading = "<title>МЭТС | Торги по банкротству | Коммерческие торги</title>"
+  assert.equal(parseMetsSearch(heading + "<p>По Вашему запросу ничего не найдено!</p>", mets).status, "empty")
+  const possible = parseMetsSearch(heading + "<p>Найдено лотов: <b>3</b></p>", mets)
+  assert.equal(possible.status, "not_checked")
+  assert.equal(possible.fields?.[0].value, "3")
+  assert.equal(possible.archivedVin, undefined)
+  assert.equal(parseMetsSearch(heading + "<script>ничего не найдено</script>", mets).status, "unavailable")
+  assert.equal(parseMetsSearch("<html>Ничего не найдено</html>", mets).status, "unavailable")
+  assert.equal(parseMetsSearch(heading + "<p>Найдено лотов: 0</p>", mets).status, "empty")
 })
 
 test("keeps separate VIN clues and excludes conflicting VIN fields in a single lot", () => {

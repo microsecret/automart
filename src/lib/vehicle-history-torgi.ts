@@ -35,6 +35,7 @@ export function parseTorgiPublications(input: unknown, query: HistoryIdentifier)
         : `Полнотекстовый поиск вернул кандидатов. Точное совпадение (${label}) в просмотренных карточках не подтверждено.`,
     }]
   }
+  const moreMatches = exact.length > 3 || data.totalElements > data.content.length ? true : undefined
   return exact.slice(0, 3).map((row) => {
     const fields: NonNullable<HistoryCheck["fields"]> = [{ label: "Карточка лота", value: String(row.id) }]
     const date = row.noticeFirstVersionPublicationDate
@@ -53,6 +54,7 @@ export function parseTorgiPublications(input: unknown, query: HistoryIdentifier)
     }
     return {
       title: `Лот государственных торгов ${row.id}`, source, status: "found", fields, archivedVin,
+      moreMatches,
       summary: query.type === "vin"
         ? "Структурированное поле VIN совпало в публичном извещении. Карточка фиксирует публикацию лота."
         : "Госномер совпал в публичном извещении. Запись относится к дате публикации лота. Сверьте текущий VIN с документами.",

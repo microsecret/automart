@@ -99,7 +99,9 @@
 .plateResults { margin-top: 1.4rem; }
 .plateResults h2 { margin: 0; font-size: 1.2rem; }
 .plateActions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .65rem; }
-.plateActions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.plateNotice .plateActions { margin-top: 0; }
+.plateActions :is(button, a) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.plateActions a { text-decoration: none; }
 .hint { color: var(--market-ink-soft); margin: .65rem 0 0; }
 .hint a, .detailHeader a { color: var(--market-primary); text-underline-offset: .2em; }
 

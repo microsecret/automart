@@ -25,6 +25,7 @@ export type HistoryCheck = {
   status: HistoryStatus
   summary: string
   archivedVin?: string
+  moreMatches?: true
   fields?: { label: string; value: string }[]
   evidence?: { href: string; label: string; photo?: { src: string; caption: string } }
 }
@@ -34,6 +35,7 @@ export type HistoryReport = {
   checkedAt: string | null
   demo?: boolean
   plateChecks?: HistoryCheck[]
+  archiveVinDetails?: { vin: string; checks: HistoryCheck[] }
   sections: Record<HistorySection, HistoryCheck[]>
 }
 

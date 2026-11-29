@@ -53,9 +53,10 @@ export function createRegistryProxyPool(routes: string[], now = Date.now) {
 import { execFile } from "node:child_process"
 
 
-const pools = new Map<"registry" | "torgi", { key: string; request: ReturnType<typeof createRegistryProxyPool> | null }>()
+type ProxyScope = "registry" | "torgi" | "mets"
+const pools = new Map<ProxyScope, { key: string; request: ReturnType<typeof createRegistryProxyPool> | null }>()
 
-export function configuredHistoryProxy(scope: "registry" | "torgi") {
+export function configuredHistoryProxy(scope: ProxyScope) {
   const current = process.env.VEHICLE_HISTORY_REGISTRY_PROXIES
   const legacy = process.env.VEHICLE_HISTORY_REGISTRY_PROXY
   const key = JSON.stringify([current, legacy])
@@ -67,19 +68,19 @@ export function configuredHistoryProxy(scope: "registry" | "torgi") {
   return request
 }
 
-export function readHistoryCurlJson(
+async function readHistoryCurl(
   url: URL,
   timeout: number,
   proxy: string | null,
-  { token, caPath, maxBytes = 256 * 1024 }: { token?: string; caPath?: string; maxBytes?: number },
-): Promise<unknown> {
+  { token, caPath, maxBytes = 256 * 1024, accept = "application/json" }: { token?: string; caPath?: string; maxBytes?: number; accept?: "application/json" | "text/html" },
+): Promise<string> {
   if (token && !/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid source token settings")
   // curl receives URLs and credentials on stdin so they stay out of process arguments.
   const config = [
     `url = ${JSON.stringify(url.href)}`,
     ...(proxy ? [`proxy = ${JSON.stringify(proxy)}`] : []),
     ...(token ? [`header = ${JSON.stringify(`Authorization: Bearer ${token}`)}`] : []),
-    'header = "Accept: application/json"',
+    `header = "Accept: ${accept}"`,
   ].join("\n")
   return new Promise((resolve, reject) => {
     const child = execFile(process.platform === "win32" ? "curl.exe" : "/usr/bin/curl", [
@@ -98,13 +99,19 @@ export function readHistoryCurlJson(
         return reject(new Error("Source request failed"))
       }
       if (statusAt < 0 || status < 200 || status >= 300 || !Number.isFinite(status)) return reject(new Error("Source request failed"))
-      try {
-        resolve(JSON.parse(stdout.slice(0, statusAt)))
-      } catch {
-        reject(new Error("Invalid source response"))
-      }
+      resolve(stdout.slice(0, statusAt))
     })
     child.stdin?.on("error", () => { /* execFile reports process failure. */ })
     child.stdin?.end(config + "\n")
   })
+}
+
+export async function readHistoryCurlJson(
+  url: URL, timeout: number, proxy: string | null, options: { token?: string; caPath?: string; maxBytes?: number },
+): Promise<unknown> {
+  return JSON.parse(await readHistoryCurl(url, timeout, proxy, options))
+}
+
+export function readHistoryCurlHtml(url: URL, timeout: number, proxy: string | null): Promise<string> {
+  return readHistoryCurl(url, timeout, proxy, { maxBytes: 512 * 1024, accept: "text/html" })
 }
