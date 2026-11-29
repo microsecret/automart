@@ -6,9 +6,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react"
 import { createPortal } from "react-dom"
 import {
   IconArrowDown, IconArrowRight, IconCar, IconClipboardList, IconFileDescription, IconFingerprint,
-  IconGavel, IconGitFork, IconInfoCircle, IconListDetails, IconSearch, IconShieldCheck, IconShieldSearch,
+  IconGavel, IconInfoCircle, IconListDetails, IconSearch, IconShieldCheck, IconShieldSearch,
 } from "@tabler/icons-react"
-import { fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
+import { ApiClientError, fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import {
   historyDemo, historySectionIds, historySections, historyStatusLabels, parseHistoryIdentifier, sectionStatus,
   type HistoryCheck, type HistoryReport, type HistorySection,
@@ -20,6 +20,7 @@ const sectionIcons = {
   listings: IconListDetails, finance: IconGavel, specs: IconClipboardList,
 }
 const printOrder = ["identity", "specs", "traffic", "finance", "insurance", "listings"] as const
+type FormIssue = { kind: "input" | "plate" | "request"; message: string }
 const sourceLinks: Partial<Record<HistorySection, { href: string; label: string }>> = {
   traffic: { href: "https://www.gosuslugi.ru/600308/1/form", label: "Проверить ДТП на Госуслугах" },
   finance: { href: "https://www.reestr-zalogov.ru/search/index", label: "Открыть реестр залогов ФНП" },
@@ -74,16 +75,17 @@ function ReportPrint({ report }: { report: HistoryReport }) {
 export default function HistoryCheckPage() {
   const { status } = useSession()
   const [value, setValue] = useState("")
-  const [report, setReport] = useState(historyDemo)
+  const [report, setReport] = useState<HistoryReport | null>(historyDemo)
   const [active, setActive] = useState<HistorySection>("traffic")
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState("")
+  const [issue, setIssue] = useState<FormIssue | null>(null)
   const [signInHref, setSignInHref] = useState("")
   const [canPrint, setCanPrint] = useState(false)
   const requestRunning = useRef(false)
   const detailRef = useRef<HTMLElement>(null)
   const sourceListRef = useRef<HTMLElement>(null)
   const graphRef = useRef<HTMLDivElement>(null)
+  const identifierRef = useRef<HTMLInputElement>(null)
   useEffect(() => setCanPrint(typeof window.print === "function"), [])
 
   function selectSection(id: HistorySection, reveal: boolean) {
@@ -97,10 +99,10 @@ export default function HistoryCheckPage() {
   async function checkVehicle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (requestRunning.current) return
-    setError("")
+    setIssue(null)
     const identifier = parseHistoryIdentifier(value)
     if (!identifier) {
-      setError("Введите VIN из 17 символов или российский госномер легкового автомобиля.")
+      setIssue({ kind: "input", message: "Введите VIN из 17 символов или российский госномер легкового автомобиля." })
       return
     }
     if (status !== "authenticated") {
@@ -110,6 +112,7 @@ export default function HistoryCheckPage() {
       return
     }
     setSignInHref("")
+    setReport(null)
     requestRunning.current = true
     setPending(true)
     try {
@@ -118,10 +121,19 @@ export default function HistoryCheckPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ identifier: identifier.value }),
       })
+      if (identifier.type === "plate" && !next.vin) {
+        setIssue({ kind: "plate", message: next.sections.identity[0]?.summary ?? "VIN по этому госномеру пока не получен." })
+        return
+      }
       setReport(next)
-      setActive(identifier.type === "plate" && !next.vin ? "identity" : sectionStatus(next.sections.traffic) === "not_checked" ? "specs" : "traffic")
+      setActive(sectionStatus(next.sections.traffic) === "not_checked" ? "specs" : "traffic")
     } catch (caught) {
-      setError(getApiClientErrorMessage(caught, "Не удалось получить отчёт. Повторите проверку позже."))
+      const useVin = caught instanceof ApiClientError && caught.payload && typeof caught.payload === "object"
+        && "code" in caught.payload && caught.payload.code === "PLATE_LOOKUP_UNAVAILABLE"
+      setIssue({
+        kind: useVin ? "plate" : "request",
+        message: getApiClientErrorMessage(caught, "Не удалось получить отчёт. Повторите проверку позже."),
+      })
     } finally {
       requestRunning.current = false
       setPending(false)
@@ -130,7 +142,7 @@ export default function HistoryCheckPage() {
 
   const linkedSource = sourceLinks[active]
   const activeSection = historySections[active]
-  const isDemo = Boolean(report.demo)
+  const isDemo = Boolean(report?.demo)
 
   return (
     <section className={styles.page} aria-labelledby="vehicle-history-title">
@@ -139,23 +151,23 @@ export default function HistoryCheckPage() {
           <h1 id="vehicle-history-title">Проверка авто</h1>
           <p>Введите VIN или госномер. Посмотрите, какие сведения нашлись об автомобиле и откуда они получены.</p>
         </div>
-        <button className={styles.guide} type="button" onClick={() => {
+        {report && <button className={styles.guide} type="button" onClick={() => {
           sourceListRef.current?.focus({ preventScroll: true })
           sourceListRef.current?.scrollIntoView({ block: "nearest" })
         }}>
           Источники <IconArrowDown size={16} aria-hidden />
-        </button>
+        </button>}
       </div>
 
       <form className={styles.form} onSubmit={checkVehicle} noValidate>
         <div className={styles.field}>
           <label htmlFor="history-identifier">VIN или госномер</label>
-          <input id="history-identifier" type="text" value={value} onChange={(event) => {
+          <input id="history-identifier" ref={identifierRef} type="text" value={value} onChange={(event) => {
             setValue(event.target.value)
-            setError("")
+            setIssue(null)
           }} placeholder="17 символов VIN или А123ВС77" autoComplete="off" spellCheck={false} maxLength={32}
-          autoCapitalize="characters" enterKeyHint="search" aria-describedby={error ? "history-error" : undefined}
-          aria-invalid={Boolean(error)} disabled={pending} />
+          autoCapitalize="characters" enterKeyHint="search" aria-describedby={issue ? "history-error" : undefined}
+          aria-invalid={issue?.kind === "input"} disabled={pending} />
         </div>
         <button className={styles.primary} type="submit" disabled={pending || status === "loading"}>
           <IconSearch size={19} aria-hidden />{pending ? "Проверяем…" : "Проверить"}
@@ -163,22 +175,34 @@ export default function HistoryCheckPage() {
         <button className={styles.secondary} type="button" disabled={pending} onClick={() => {
           setReport(historyDemo)
           setActive("traffic")
-          setError("")
-          graphRef.current?.focus({ preventScroll: true })
-          graphRef.current?.scrollIntoView({ block: "nearest" })
+          setIssue(null)
+          requestAnimationFrame(() => {
+            graphRef.current?.focus({ preventScroll: true })
+            graphRef.current?.scrollIntoView({ block: "nearest" })
+          })
         }}>
-          <IconGitFork size={19} aria-hidden />Пример графа
+          <IconFileDescription size={19} aria-hidden />Пример отчёта
         </button>
       </form>
-      {error && <p className={styles.error} id="history-error" role="alert">{error}</p>}
+      {issue && (issue.kind === "plate" ? (
+        <div className={styles.plateNotice}>
+          <p id="history-error" role="alert">{issue.message} VIN указан в СТС и ПТС.</p>
+          <button className={styles.secondary} type="button" onClick={() => {
+            setValue("")
+            setIssue(null)
+            identifierRef.current?.focus()
+          }}>Ввести VIN</button>
+        </div>
+      ) : <p className={styles.error} id="history-error" role="alert">{issue.message}</p>)}
       {signInHref && <p className={styles.hint} role="status"><Link href={signInHref}>Войдите в LeWheel</Link>, чтобы проверить автомобиль.</p>}
       {pending && <p className={styles.hint} role="status">Запрашиваем сведения. Это может занять до минуты.</p>}
 
-      <div className={styles.workspace} aria-busy={pending}>
+      {report && <>
+      <div className={styles.workspace}>
         <div className={styles.graphColumn} ref={graphRef} tabIndex={-1}>
           <div className={styles.graphHeader}>
             <div>
-              <h2>Граф данных</h2>
+              <h2>{isDemo ? "Пример отчёта" : "Граф данных"}</h2>
               <p role="status">{isDemo ? "Пример с вымышленными данными" : reportTime(report)}</p>
             </div>
             <button type="button" className={styles.pdf} disabled={!canPrint || pending} onClick={() => window.print()}>
@@ -240,6 +264,7 @@ export default function HistoryCheckPage() {
         {isDemo ? "Выберите раздел на графе, чтобы посмотреть, как устроен отчёт." : "Отчёт отражает ответы доступных источников на момент запроса. Перед покупкой сверьте VIN и документы автомобиля."}
       </p>
       {canPrint && <ReportPrint report={report} />}
+      </>}
     </section>
   )
 }

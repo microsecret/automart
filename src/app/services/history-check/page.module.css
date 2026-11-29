@@ -82,6 +82,20 @@
 .guide, .pdf { min-height: 2.75rem; padding: .45rem .85rem; font-size: .88rem; }
 .page :focus-visible { outline: 2px solid var(--market-primary); outline-offset: 3px; }
 .error { color: var(--market-danger-text); margin: .65rem 0 0; }
+.plateNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  margin-top: .8rem;
+  padding: .7rem .85rem;
+  border: 1px solid var(--market-warning-line);
+  border-radius: 9px;
+  background: var(--market-warning-surface);
+  color: var(--market-ink);
+}
+.plateNotice p { margin: 0; }
 .hint { color: var(--market-ink-soft); margin: .65rem 0 0; }
 .hint a, .detailHeader a { color: var(--market-primary); text-underline-offset: .2em; }
 

@@ -54,6 +54,13 @@ export async function POST(request: Request) {
   if (!ipLimit.success) return reply({ error: "Слишком много запросов. Попробуйте позже." }, 429, rateLimitHeaders(ipLimit))
   const query = await readIdentifier(request)
   if (!query) return reply({ error: "Введите VIN из 17 символов или российский госномер легкового автомобиля." }, 400)
+  const sources = configuredHistorySources()
+  if (query.type === "plate" && !sources.registry) {
+    return reply({
+      code: "PLATE_LOOKUP_UNAVAILABLE",
+      error: "Поиск по госномеру пока недоступен. Проверку можно сделать по VIN.",
+    }, 503)
+  }
 
   if (activeUsers.has(auth.userId) || activeUsers.size >= 4) {
     return reply({ error: "Идут проверки. Повторите запрос через несколько секунд." }, 429, { "Retry-After": "5" })
@@ -63,11 +70,13 @@ export async function POST(request: Request) {
 
   activeUsers.add(auth.userId)
   try {
-    const sources = configuredHistorySources()
     if (sources.registry) {
       const budget = rateLimit("vehicle-history:registry-checks", { windowMs: 24 * 60 * 60_000, maxRequests: 20 })
       if (!budget.success && query.type === "plate") {
-        return reply({ error: "Лимит проверок по госномеру исчерпан. Можно проверить характеристики по VIN." }, 429, rateLimitHeaders(budget))
+        return reply({
+          code: "PLATE_LOOKUP_UNAVAILABLE",
+          error: "Лимит проверок по госномеру исчерпан. Проверку можно сделать по VIN.",
+        }, 429, rateLimitHeaders(budget))
       }
       if (!budget.success) return reply(await collectVehicleHistory(query, vehicleHistorySources))
     }

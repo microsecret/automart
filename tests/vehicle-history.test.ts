@@ -16,6 +16,7 @@ const vpic = { Results: [{
 test("normalizes a VIN and a Russian plate and rejects malformed input", () => {
   assert.deepEqual(parseHistoryIdentifier(" 1hgcm82633a004352 "), { type: "vin", value: vin })
   assert.deepEqual(parseHistoryIdentifier("a123 bc 77"), { type: "plate", value: plate })
+  assert.deepEqual(parseHistoryIdentifier("H647CP102"), { type: "plate", value: "Н647СР102" })
   assert.equal(parseHistoryIdentifier("../api"), null)
   assert.equal(parseHistoryIdentifier("1HGCM82633A00435I"), null)
   assert.equal(parseHistoryIdentifier("Z123BC77"), null)
