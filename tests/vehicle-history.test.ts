@@ -14,12 +14,43 @@ import { createVehicleArchive } from "../src/lib/vehicle-history-archive.ts"
 import { parseMetsSearch } from "../src/lib/vehicle-history-auction-search.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { matchPublicVehicle, plateSearchKeys } from "../src/lib/vehicle-history-public-identifiers.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { createTaxiRegistry } from "../src/lib/vehicle-history-taxi.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const vpic = { Results: [{
   VIN: vin, Make: "HONDA", Model: "Accord", ModelYear: "2003", DisplacementL: "2.998832712", ErrorCode: "0", ownerName: "hidden",
 }] }
+
+test("enriches a plate from a dated taxi record and never publishes unrelated fields", async () => {
+  const findTaxi = createTaxiRegistry({ snapshotOn: "2026-11-01", records: [{
+    number: "48_123", plate, vin, addedOn: "2026-10-24", privateName: "hidden",
+  }] })
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    taxiRegistry: async (query) => findTaxi(query), decode: async () => vpic,
+  })
+  assert.equal(report.vin, null)
+  assert.equal(report.archiveVinDetails?.vin, vin)
+  assert.ok(report.archiveVinDetails?.checks.some((check) => check.vehicleName?.includes("Accord")))
+  assert.equal(report.sections.traffic.at(-1)?.status, "found")
+  assert.match(report.sections.traffic.at(-1)?.summary ?? "", /на дату регионального снимка/)
+  assert.ok(!JSON.stringify(report).includes("hidden"))
+  assert.equal(findTaxi({ type: "vin", value: vin })[0].status, "found")
+  assert.equal(findTaxi({ type: "plate", value: "А000АА00" })[0].status, "empty")
+  assert.throws(() => createTaxiRegistry({ snapshotOn: "2026-11-31", records: [{}] }), /Invalid taxi registry/)
+})
+
+test("keeps taxi and publication clues separate when their VINs disagree", async () => {
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    decode: async () => assert.fail("Different VIN clues must not start VIN checks"),
+    taxiRegistry: async () => [{ title: "Такси", summary: "Снимок", source: "Реестр", status: "found", archivedVin: vin }],
+    platePublications: async () => [{ title: "Лот", summary: "Архив", source: "Архив", status: "found", archivedVin: "1HGCM82633A004353" }],
+  })
+  assert.equal(report.archiveVinDetails, undefined)
+  assert.equal(report.sections.traffic.at(-1)?.archivedVin, vin)
+  assert.equal(report.plateChecks?.[0].archivedVin, "1HGCM82633A004353")
+})
 
 test("normalizes a VIN and a Russian plate and rejects malformed input", () => {
   assert.deepEqual(parseHistoryIdentifier(" 1hgcm82633a004352 "), { type: "vin", value: vin })

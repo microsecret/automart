@@ -1,6 +1,6 @@
 export const historySections = {
   identity: { title: "Идентификация", hint: "Госномер и VIN", relation: "Госномер" },
-  traffic: { title: "ГИБДД и ДТП", hint: "Аварии, ограничения, розыск", relation: "VIN" },
+  traffic: { title: "ГИБДД, ДТП и такси", hint: "Аварии, ограничения, розыск, перевозки", relation: "VIN" },
   insurance: { title: "Страхование", hint: "Полисы и страховые случаи", relation: "VIN" },
   listings: { title: "Объявления и торги", hint: "Публичные карточки по VIN", relation: "VIN" },
   finance: { title: "Залоги и лизинг", hint: "Записи реестра уведомлений", relation: "VIN" },

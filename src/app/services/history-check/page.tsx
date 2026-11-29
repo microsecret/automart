@@ -172,7 +172,8 @@ export default function HistoryCheckPage() {
 
   const activeSection = historySections[active]
   const isDemo = Boolean(report?.demo)
-  const archiveVins = Array.from(new Set(report?.plateChecks?.flatMap(({ archivedVin }) => archivedVin ? [archivedVin] : [])))
+  const archivalChecks = report ? [...(report.plateChecks ?? []), ...report.sections.traffic] : []
+  const archiveVins = Array.from(new Set(archivalChecks.flatMap(({ archivedVin }) => archivedVin ? [archivedVin] : [])))
     .filter((vin) => vin !== report?.vin && vin !== report?.archiveVinDetails?.vin)
 
   return (

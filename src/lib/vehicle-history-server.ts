@@ -15,6 +15,7 @@ type HistorySources = {
   safetyRatings?: (identity: ModelIdentity) => Promise<HistoryCheck>
   publications?: (vin: string) => Promise<HistoryCheck[]>
   platePublications?: (plate: HistoryIdentifier) => Promise<HistoryCheck[]>
+  taxiRegistry?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
   registry?: (method: ProviderMethod, identifier: string) => Promise<unknown>
   registryPaused?: boolean
 }
@@ -347,15 +348,21 @@ async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySour
 }
 
 export async function collectVehicleHistory(query: HistoryIdentifier, sources: HistorySources): Promise<HistoryReport> {
-  const { registry, platePublications } = sources
+  const { registry, platePublications, taxiRegistry } = sources
   const plateChecks = query.type === "plate" && platePublications
     ? Promise.resolve().then(() => platePublications(query)).catch(() => [unavailable("Публикации по госномеру", "Поиск публикаций")])
     : undefined
+  const taxiChecks = (identifier: HistoryIdentifier) => Promise.resolve().then(() => taxiRegistry?.(identifier) ?? [])
+    .catch(() => [unavailable("История такси", "Региональный реестр легковых такси")])
+  const taxiByInput = taxiChecks(query)
   const missingRegistry = sources.registryPaused
     ? "Дневной лимит этого источника исчерпан."
     : "Автоматический доступ к этому источнику пока недоступен."
   const sections: HistoryReport["sections"] = {
-    identity: [], traffic: [], insurance: [unchecked("Страховые случаи и полисы", "Автоматическая проверка страховой истории пока недоступна.")],
+    identity: [], traffic: [], insurance: [
+      unchecked("Факт страхования ОСАГО", "Автоматический доступ к сведениям о полисах пока недоступен.", "НСИС"),
+      unchecked("Страховые случаи и выплаты", "Для проверки требуется источник страховых событий по этому автомобилю."),
+    ],
     listings: [],
     finance: [], specs: [],
   }
@@ -371,18 +378,20 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   }
 
   const noVin = "Для проверки нужен VIN из документов."
-  const [specs, accidents, restrictions, pledge, publications, plateResults] = await Promise.all([
+  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi] = await Promise.all([
     technicalChecks(vin, sources),
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
-    vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin),
+    vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin, "Реестр уведомлений ФНП"),
     publicationChecks(vin, sources.publications),
     plateChecks,
+    taxiByInput,
+    query.type === "plate" && vin ? taxiChecks({ type: "vin", value: vin }) : undefined,
   ])
   sections.specs.push(...specs)
   sections.listings.push(...publications)
-  sections.traffic.push(accidents, restrictions)
-  sections.finance.push(pledge, unchecked("Кредит и лизинг", "Автоматическая проверка кредитов и лизинга пока недоступна."))
-  const archiveVinDetails = !vin && plateResults ? await getArchiveVinDetails(plateResults, sources) : undefined
+  sections.traffic.push(accidents, restrictions, ...(confirmedTaxi ?? inputTaxi))
+  sections.finance.push(pledge, unchecked("Лизинг и обременения", vin ? "Автоматический доступ к сообщениям реестра пока недоступен." : noVin, "Федресурс"))
+  const archiveVinDetails = !vin ? await getArchiveVinDetails([...(plateResults ?? []), ...inputTaxi], sources) : undefined
   return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails }
 }

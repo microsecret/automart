@@ -4,6 +4,7 @@ import { getClientIp, rateLimit, rateLimitHeaders } from "@/lib/rate-limit"
 import { parseHistoryIdentifier } from "@/lib/vehicle-history"
 import { collectVehicleHistory, configuredHistorySources, vehicleHistorySources } from "@/lib/vehicle-history-server"
 import { findPlatePublications, findVehiclePublications } from "@/lib/vehicle-history-publications"
+import { findTaxiRegistry } from "@/lib/vehicle-history-taxi"
 
 export const runtime = "nodejs"
 export const maxDuration = 55
@@ -55,7 +56,8 @@ export async function POST(request: Request) {
   if (!ipLimit.success) return reply({ error: "Слишком много запросов. Попробуйте позже." }, 429, rateLimitHeaders(ipLimit))
   const query = await readIdentifier(request)
   if (!query) return reply({ error: "Введите VIN из 17 символов или российский госномер легкового автомобиля." }, 400)
-  const sources = { ...configuredHistorySources(), publications: findVehiclePublications, platePublications: findPlatePublications }
+  const publicSources = { publications: findVehiclePublications, platePublications: findPlatePublications, taxiRegistry: findTaxiRegistry }
+  const sources = { ...configuredHistorySources(), ...publicSources }
 
   if (activeUsers.has(auth.userId) || activeUsers.size >= 4) {
     return reply({ error: "Идут проверки. Повторите запрос через несколько секунд." }, 429, { "Retry-After": "5" })
@@ -68,7 +70,7 @@ export async function POST(request: Request) {
     if (sources.registry) {
       const budget = rateLimit("vehicle-history:registry-checks", { windowMs: 24 * 60 * 60_000, maxRequests: 20 })
       if (!budget.success) return reply(await collectVehicleHistory(query, {
-        ...vehicleHistorySources, publications: findVehiclePublications, platePublications: findPlatePublications, registryPaused: true,
+        ...vehicleHistorySources, ...publicSources, registryPaused: true,
       }))
     }
     return reply(await collectVehicleHistory(query, sources))
