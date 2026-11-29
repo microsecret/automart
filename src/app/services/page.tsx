@@ -5,7 +5,7 @@ import ServiceArtwork from "@/components/ui/ServiceArtwork"
 
 const SERVICES = [
   { href: "/services/valuation", title: "Оценка стоимости", description: "Ориентир по рынку перед покупкой или продажей.", artwork: "valuation", stage: "Сравнить рынок" },
-  { href: "/services/history-check", title: "Проверка истории", description: "Заявка на проверку VIN и ключевых ограничений.", artwork: "history-check", stage: "Проверить VIN" },
+  { href: "/services/history-check", title: "Проверка авто", description: "Отчёт по VIN или госномеру с графом источников.", artwork: "history-check", stage: "Проверить авто" },
   { href: "/services/smart-matching", title: "Умный подбор", description: "Подбор транспорта по бюджету и параметрам.", artwork: "matching", stage: "Подобрать авто" },
   { href: "/services/safe-deal", title: "Безопасная сделка", description: "Прозрачный сценарий оплаты и документов.", artwork: "safe-deal", stage: "Провести сделку" },
   { href: "/services/legal-documents", title: "Документы сделки", description: "Чек-листы для ДКП и акта приёма-передачи техники.", artwork: "documents", stage: "Подготовить" },

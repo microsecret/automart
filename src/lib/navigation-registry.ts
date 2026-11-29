@@ -92,7 +92,7 @@ export const AUCTION_COUNTRY_NAVIGATION = [
 
 export const SERVICE_NAVIGATION = [
   { id: "fuel-map", label: "Карта АЗС", href: "/services/fuel-map" },
-  { id: "history-check", label: "Проверка истории", href: "/services/history-check" },
+  { id: "history-check", label: "Проверка авто", href: "/services/history-check" },
   { id: "valuation", label: "Оценка стоимости", href: "/services/valuation" },
   { id: "smart-matching", label: "Умный подбор", href: "/services/smart-matching" },
   { id: "safe-deal", label: "Безопасная сделка", href: "/services/safe-deal" },
