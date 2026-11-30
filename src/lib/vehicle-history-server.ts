@@ -2,10 +2,14 @@
 import { historyRiskTitles as registryTitles, parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier, type HistoryReport } from "./vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { configuredHistoryProxy, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { nsisEvidence, parseVehiclePolicies, parseVehicleRegistration, registrationSource } from "./vehicle-history-registration.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { findRegistrationSnapshot } from "./vehicle-history-registration-archive.ts"
 
 const MAX_SOURCE_BYTES = 256 * 1024
 const PROVIDER = "AvtoVinCod"
-type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score"
+type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score" | "vin" | "osago-history"
 type JsonRecord = Record<string, unknown>
 type HistorySources = {
   russianRecalls?: (vin: string) => Promise<string>
@@ -14,7 +18,10 @@ type HistorySources = {
   taxiRegistry?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
   courts?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
   publicFinance?: (vin: string) => Promise<HistoryCheck[]>
+  publicRegistration?: (vin: string) => Promise<HistoryCheck | undefined>
   registry?: (method: ProviderMethod, identifier: string) => Promise<unknown>
+  registrationEnabled?: boolean
+  policyHistoryEnabled?: boolean
   registryPaused?: boolean
 }
 
@@ -65,6 +72,7 @@ async function readJson(url: URL, timeout: number, token?: string): Promise<unkn
 
 export const vehicleHistorySources: HistorySources = {
   russianRecalls: (vin) => readSource(new URL("https://easy.gost.ru/"), 8_000, undefined, new URLSearchParams({ vin })),
+  publicRegistration: findRegistrationSnapshot,
 }
 
 export function historyRegistryEnabled() {
@@ -74,12 +82,17 @@ export function historyRegistryEnabled() {
 export function configuredHistorySources(): HistorySources {
   const token = process.env.VEHICLE_HISTORY_REGISTRY_TOKEN?.trim()
   if (!historyRegistryEnabled() || !token) return vehicleHistorySources
+  const deadline = Date.now() + 49_000
   return {
     ...vehicleHistorySources,
+    registrationEnabled: process.env.VEHICLE_HISTORY_REGISTRATION === "1",
+    policyHistoryEnabled: process.env.VEHICLE_HISTORY_OSAGO_HISTORY === "1",
     registry(method, identifier) {
       const url = new URL(`https://api.avtovincod.ru/${method}`)
       url.searchParams.set(method === "gos2vin" ? "plate" : "vin", identifier)
-      const timeout = method === "gos2vin" ? 21_000 : 27_000
+      const methodTimeout = method === "gos2vin" ? 21_000 : method === "vin" ? 16_000 : method === "osago-history" ? 46_000 : 27_000
+      const timeout = Math.min(methodTimeout, deadline - Date.now())
+      if (timeout < 500) return Promise.reject(new Error("Vehicle registry deadline exceeded"))
       const pool = configuredHistoryProxy("registry")
       return pool ? pool(timeout, (proxy, remaining) => readHistoryCurlJson(url, remaining, proxy, { token })) : readJson(url, timeout, token)
     },
@@ -233,6 +246,43 @@ async function financePublications(vin: string | null, source: HistorySources["p
   }
 }
 
+async function registrationHistory(vin: string | null, sources: HistorySources, missingVin: string): Promise<HistoryCheck> {
+  const title = "Периоды регистрации"
+  if (!vin || !sources.registry || !sources.registrationEnabled) {
+    return unchecked(title, vin ? sources.registryPaused ? "Дневной лимит источника исчерпан." : "Автоматическая история регистрации пока недоступна." : missingVin,
+      "История регистрации")
+  }
+  try {
+    return parseVehicleRegistration(await sources.registry("vin", vin), vin)
+  } catch {
+    return unavailable(title, registrationSource, "Источник не успел или не смог вернуть периоды регистрации.")
+  }
+}
+
+async function publicRegistration(vin: string | null, sources: HistorySources): Promise<HistoryCheck | undefined> {
+  if (!vin || !sources.publicRegistration) return undefined
+  try {
+    return await sources.publicRegistration(vin)
+  } catch {
+    return unavailable("Периоды регистрации", "Архив опубликованных выписок")
+  }
+}
+
+async function insuranceHistory(vin: string | null, sources: HistorySources): Promise<HistoryCheck[]> {
+  const title = "История полисов ОСАГО"
+  if (vin && sources.registry && sources.policyHistoryEnabled) {
+    try {
+      return parseVehiclePolicies(await sources.registry("osago-history", vin), vin)
+    } catch {
+      return [{ ...unavailable(title, "AvtoVinCod", "Источник не успел или не смог вернуть историю полисов."), evidence: nsisEvidence }]
+    }
+  }
+  return [{
+    title, source: "НСИС", status: "not_checked", evidence: nsisEvidence,
+    summary: "На сайте НСИС можно проверить факт ОСАГО на выбранную дату. Автоматическая история полисов в этом отчёте недоступна.",
+  }]
+}
+
 function archivedIdentifier(checks: HistoryCheck[], type: HistoryIdentifier["type"]) {
   if (checks.some((check) => check.moreMatches)) return undefined
   const candidates = new Set(checks.flatMap((check) => {
@@ -246,11 +296,12 @@ async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySour
   const vin = archivedIdentifier(checks, "vin")
   if (!vin) return undefined
   const identifier = { type: "vin", value: vin } as const
-  const [specs, publications, court, taxi, finance] = await Promise.all([
+  const [specs, publications, court, taxi, finance, registration] = await Promise.all([
     technicalChecks(vin, sources), publicationChecks(vin, sources.publications), courtChecks(identifier, sources.courts),
     checkTaxi(identifier, sources.taxiRegistry), financePublications(vin, sources.publicFinance),
+    publicRegistration(vin, sources),
   ])
-  return { vin, checks: [...specs, ...publications, ...court, ...taxi, ...finance] }
+  return { vin, checks: [...(registration ? [registration] : []), ...specs, ...publications, ...court, ...taxi, ...finance] }
 }
 
 async function searchPlatePublications(plate: HistoryIdentifier, getPublications: HistorySources["platePublications"]) {
@@ -283,10 +334,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     ? "Дневной лимит этого источника исчерпан."
     : "Автоматический доступ к этому источнику пока недоступен."
   const sections: HistoryReport["sections"] = {
-    identity: [], traffic: [], insurance: [
-      unchecked("Факт страхования ОСАГО", "Автоматический доступ к сведениям о полисах пока недоступен.", "НСИС"),
-      unchecked("Страховые случаи и выплаты", "Для проверки требуется источник страховых событий по этому автомобилю."),
-    ],
+    identity: [], traffic: [], insurance: [],
     listings: [],
     finance: [], specs: [],
   }
@@ -307,7 +355,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     .then(([publications, taxi, court]) => getArchiveVinDetails([...(publications ?? []), ...taxi, ...court], sources)) : undefined
   const plateFollowUp = query.type === "vin" ? Promise.all([publicationsByVin, taxiByInput, courtsByInput])
     .then(([publications, taxi, court]) => getArchivePlateDetails([...publications, ...taxi, ...court], query.value, sources)) : undefined
-  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt, archiveVinDetails, archivePlateDetails, finance] = await Promise.all([
+  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt, archiveVinDetails, archivePlateDetails, finance, registration, policies, snapshot] = await Promise.all([
     technicalChecks(vin, sources),
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
@@ -321,7 +369,13 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     vinFollowUp,
     plateFollowUp,
     financePublications(vin, sources.publicFinance),
+    registrationHistory(vin, sources, noVin),
+    insuranceHistory(vin, sources),
+    publicRegistration(vin, sources),
   ])
+  if (snapshot?.status === "found" && registration.status === "not_checked") sections.identity.push(snapshot)
+  else sections.identity.push(registration, ...(snapshot ? [snapshot] : []))
+  sections.insurance.push(...policies, unchecked("Страховые случаи и выплаты", "Для проверки нужен источник страховых событий по этому автомобилю. Сведения о полисе покрывают только страхование."))
   sections.specs.push(...specs)
   sections.listings.push(...publications)
   const vinCourtLinks = new Set(vinCourt.map(({ evidence }) => evidence?.href))

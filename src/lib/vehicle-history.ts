@@ -21,6 +21,7 @@ export const historyStatusLabels: Record<HistoryStatus, string> = {
 }
 
 export type HistoryIdentifier = { type: "vin" | "plate"; value: string }
+export type HistoryRegistrationPeriod = { from: string; to: string | null; owner: string; ongoing?: true }
 export type HistoryCheck = {
   title: string
   source: string
@@ -32,6 +33,8 @@ export type HistoryCheck = {
   searchedBy?: HistoryIdentifier["type"]
   moreMatches?: true
   fields?: { label: string; value: string }[]
+  registrationPeriods?: HistoryRegistrationPeriod[]
+  observedOn?: string
   evidence?: { href: string; label: string; photo?: { src: string; caption: string } }
 }
 export type HistoryReport = {
@@ -112,7 +115,7 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
       value: min === null || max === null ? "Нет подтверждённых записей" : (min === max ? format(min) : format(min) + "–" + format(max)) + " км",
       note: observations.length ? fromArchive ? "Публикации по архивному VIN" : "По открытым публикациям" : undefined,
     },
-    assessment("Страховые случаи", "insurance", report.sections.insurance.find(({ title }) => title === "Страховые случаи и выплаты")),
+    assessment("Страхование", "insurance", report.sections.insurance.find(({ title }) => title !== "Страховые случаи и выплаты")),
     {
       title: "Лизинг", section: "finance", status: leasing ? "found" : "not_checked", fromArchive: leaseFromArchive,
       value: leasing ? "Найдена публикация" : "Статус договора не проверен",
@@ -127,7 +130,10 @@ export const historyDemo: HistoryReport = {
   vin: "X0DEMO00000000001",
   checkedAt: null,
   sections: {
-    identity: [{ title: "Связь госномера и VIN", source: "Учебный пример", status: "found", summary: "Госномер связан с условным VIN." }],
+    identity: [{ title: "Связь госномера и VIN", source: "Учебный пример", status: "found", summary: "Госномер связан с условным VIN." },
+      { title: "Периоды регистрации", source: "Учебный пример", status: "found", summary: "Два вымышленных периода регистрации.",
+        registrationPeriods: [{ from: "2021-04-14", to: "2023-10-02", owner: "Юридическое лицо" },
+          { from: "2023-10-02", to: null, owner: "Физическое лицо" }] }],
     traffic: [
       { title: historyRiskTitles.accidents, source: "Учебный пример", status: "found", summary: "В архиве есть одна запись.", fields: [{ label: "Записей о ДТП в архиве", value: "1" }, { label: "Событие", value: "Столкновение · 14.05.2022" }] },
       { title: historyRiskTitles.score, source: "Учебный пример", status: "not_checked", summary: "Для этого примера проверка ограничений не выполнялась." },

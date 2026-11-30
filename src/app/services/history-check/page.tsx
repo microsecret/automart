@@ -33,7 +33,7 @@ function reportTime(report: HistoryReport) {
 function reportName(report: HistoryReport) {
   const vehicle = [...report.sections.identity, ...report.sections.specs]
     .find(({ status, vehicleName }) => status === "found" && vehicleName)
-  if (vehicle?.vehicleName) return vehicle.vehicleName
+  if (vehicle?.vehicleName) return vehicle.observedOn ? vehicle.vehicleName + " (из выписки)" : vehicle.vehicleName
   const publications = report.vin ? reportSectionChecks(report, "listings").filter((check) => !check.archivedVin || check.archivedVin === report.vin)
     : report.archiveVinDetails?.checks ?? []
   const fromListings = new Set(publications.flatMap((check) =>
@@ -76,6 +76,53 @@ function CheckDetails({ check }: { check: HistoryCheck }) {
   )
 }
 
+function PublicationResults({ checks, print = false }: { checks: HistoryCheck[]; print?: boolean }) {
+  const found = checks.filter(({ status }) => status === "found")
+  const other = checks.filter(({ status }) => status !== "found")
+  return <>
+    {found.length ? <div className={styles.checks}>{found.map((check, index) => (
+      <CheckDetails check={check} key={`${check.title}-${index}`} />
+    ))}</div> : <p className={styles.publicationSummary}>
+      {other.some(({ status }) => status === "empty") ? "В проверенных источниках публикаций по этому автомобилю не найдено."
+        : "Поиск по публикациям не дал проверяемого результата."}
+      {other.some(({ status }) => status === "unavailable") && " Часть источников недоступна."}
+    </p>}
+    {!print && other.length > 0 && <details className={styles.sourceDisclosure}>
+      <summary>Результаты по источникам</summary>
+      <ul>{other.map((check, index) => <li key={`${check.title}-${index}`}>
+        <span>{check.source}</span><span>{historyStatusLabels[check.status]}</span>
+      </li>)}</ul>
+    </details>}
+  </>
+}
+
+const registrationDayFormat = new Intl.NumberFormat("ru-RU", { style: "unit", unit: "day", unitDisplay: "long" })
+const formatRegistrationDate = (iso: string) => iso.split("-").reverse().join(".")
+
+function RegistrationTimeline({ report, print = false }: { report: HistoryReport; print?: boolean }) {
+  const check = [...report.sections.identity, ...(report.archiveVinDetails?.checks ?? [])]
+    .find(({ registrationPeriods }) => registrationPeriods?.length)
+  if (!check?.registrationPeriods) return null
+  const titleId = print ? "history-print-ownership" : "history-ownership"
+  const asOf = check.observedOn ?? report.checkedAt?.slice(0, 10)
+  return <section className={styles.registration} aria-labelledby={titleId}>
+    <h2 id={titleId}>Периоды регистрации</h2>
+    <p>{check.source}{check.observedOn && " · " + formatRegistrationDate(check.observedOn)}.
+      {check.evidence && <> <a className={styles.evidenceLink} href={check.evidence.href} target="_blank" rel="noreferrer">{check.evidence.label}</a></>}
+    </p>
+    <ol>{check.registrationPeriods.map(({ from, to, owner, ongoing }, index) => {
+      const stop = to ?? (ongoing ? asOf : undefined)
+      const days = stop ? (Date.parse(stop) - Date.parse(from)) / 86_400_000 : -1
+      const end = to ? formatRegistrationDate(to) : ongoing && asOf ? "действовал на " + formatRegistrationDate(asOf) : "дата окончания не указана"
+      return <li key={`${from}-${index}`}>
+        <span><strong>{formatRegistrationDate(from)}</strong> — {end}</span>
+        <span>{owner}</span>
+        {days >= 0 && <span>{days === 0 ? "В тот же день" : registrationDayFormat.format(days)}</span>}
+      </li>
+    })}</ol>
+  </section>
+}
+
 function ReportHighlights({ highlights, onOpen, titleId }: {
   highlights: HistoryHighlight[]; onOpen?: (highlight: HistoryHighlight) => void; titleId: string
 }) {
@@ -111,6 +158,7 @@ function ReportPrint({ report }: { report: HistoryReport }) {
       </header>
       {report.demo && <p className={styles.printNote}>Демонстрация с вымышленными данными.</p>}
       <ReportHighlights highlights={historyHighlights(report)} titleId="history-print-highlights" />
+      <RegistrationTimeline report={report} print />
       {report.archiveVinDetails && <section className={styles.printSection}>
         <h2>Сведения по VIN из публикации</h2>
         <p>{report.archiveVinDetails.vin}. Текущая связь с госномером требует сверки с документами.</p>
@@ -124,7 +172,8 @@ function ReportPrint({ report }: { report: HistoryReport }) {
       {printOrder.map((id) => (
         <section key={id} className={styles.printSection}>
           <h2>{historySections[id].title}</h2>
-          {reportSectionChecks(report, id).map((check, index) => <CheckDetails check={check} key={`${check.title}-${index}`} />)}
+          {id === "listings" ? <PublicationResults checks={reportSectionChecks(report, id)} print />
+            : reportSectionChecks(report, id).map((check, index) => <CheckDetails check={check} key={`${check.title}-${index}`} />)}
         </section>
       ))}
     </article>,
@@ -301,6 +350,7 @@ export default function HistoryCheckPage() {
           } else selectSection(highlight.section, true)
         }} />
       </section>
+      <RegistrationTimeline report={report} />
       <div className={styles.workspace}>
         <aside className={styles.sourceList} ref={sourceListRef} tabIndex={-1}>
           <h2>Откуда сведения</h2>
@@ -350,9 +400,10 @@ export default function HistoryCheckPage() {
           <div className={styles.detailHeader}>
             <h2 id="history-details-title">{activeSection.title}</h2>
           </div>
-          <div className={styles.checks}>{reportSectionChecks(report, active).map((check, index) => (
+          {active === "listings" ? <PublicationResults key={report.checkedAt ?? "demo"} checks={reportSectionChecks(report, active)} />
+            : <div className={styles.checks}>{reportSectionChecks(report, active).map((check, index) => (
             <CheckDetails check={check} key={`${check.title}-${index}`} />
-          ))}</div>
+          ))}</div>}
         </section>
       </div>
       {archiveVins.length > 0 && !report.vin && <section className={styles.plateResults}>

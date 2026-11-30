@@ -253,6 +253,19 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
 
 .sourceButton:hover, .sourceButton[aria-pressed=true] { background: var(--history-active); }
 .detail { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--market-line); padding-top: 1rem; scroll-margin-top: 6rem; }
+.publicationSummary { margin: .6rem 0 0; color: var(--market-ink-soft); max-width: 68ch; }
+.sourceDisclosure { max-width: 42rem; margin-top: .7rem; color: var(--market-ink-soft); }
+.sourceDisclosure summary { padding-block: .5rem; width: fit-content; cursor: pointer; color: var(--market-primary); }
+.sourceDisclosure ul { list-style: none; padding: 0; margin: 0; }
+.sourceDisclosure li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .8rem; padding: .45rem 0; border-top: 1px solid var(--market-line); font-size: .85rem; }
+.sourceDisclosure li span:last-child { color: var(--market-muted); }
+.registration { margin: 1.2rem 0; scroll-margin-top: 6rem; }
+.registration h2 { margin: 0; font-size: 1.28rem; line-height: 1.2; }
+.registration p { margin: .35rem 0 .65rem; color: var(--market-ink-soft); font-size: .84rem; }
+.registration ol { list-style: none; padding: 0; margin: 0; border-bottom: 1px solid var(--market-line); }
+.registration li { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, .8fr); gap: .25rem .8rem;
+  padding: .55rem .25rem; border-top: 1px solid var(--market-line); color: var(--market-ink-soft); font-size: .88rem; break-inside: avoid; }
+.registration li span:first-child { color: var(--market-ink); font-variant-numeric: tabular-nums; }
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; margin-top: .7rem; }
 .check { display: grid; align-content: start; justify-items: start; gap: .35rem; padding: .85rem; border: 1px solid var(--market-line); border-radius: 10px; background: var(--market-surface); }
 .check h3, .check p { margin: 0; }
@@ -297,6 +310,7 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
   .highlights ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .highlights li:nth-child(n+3) { border-top: 1px solid var(--market-line); }
   .highlight { padding: .55rem .65rem; }
+  .registration li { grid-template-columns: 1fr; }
 }
 
 @media print {
@@ -323,6 +337,7 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
   .printHeader h1 { font-size: 1.55rem; margin: .35rem 0; }
   .printHeader p { margin: .15rem 0; font-size: .86rem; }
   .printReport .highlights { margin: 0 0 .85rem; break-inside: avoid; }
+  .printReport .registration h2 { font-size: 1rem; break-after: avoid; }
   .printSection { margin-bottom: .55rem; }
   .printSection h2 { font-size: 1rem; margin: 0 0 .2rem; break-after: avoid; }
   .printSection .check { break-inside: avoid; margin-bottom: .25rem; padding: .33rem .6rem; gap: .12rem; }

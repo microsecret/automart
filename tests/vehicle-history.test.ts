@@ -25,6 +25,10 @@ import { parseFabrikantSearch, parseRtsSearch } from "../src/lib/vehicle-history
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseRshbListings } from "../src/lib/vehicle-history-rshb.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseVehiclePolicies, parseVehicleRegistration } from "../src/lib/vehicle-history-registration.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { createRegistrationArchive } from "../src/lib/vehicle-history-registration-archive.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { atcSearchUrl, parseAtcSearch } from "../src/lib/vehicle-history-atc.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseRadSearch } from "../src/lib/vehicle-history-rad.ts"
@@ -32,6 +36,39 @@ import { parseRadSearch } from "../src/lib/vehicle-history-rad.ts"
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
+
+test("registration snapshots require exact VIN and expose dates and owner types only", async () => {
+  const periods = [{ from: "2021-06-01", to: "2023-04-10", personType: "Юридическое лицо", name: "private name" }]
+  const v = { model: "LADA Vesta", year: "2021", color: "Белый", pts: { num: "private PTS" } }
+  const entry = { vin, href: "https://atctrade.ru/files/download/105276128/8_4.%20TS.pdf", observedOn: "2025-08-20", vehicle: v, periods }
+  const archive = createRegistrationArchive([entry, { ...entry, vin: "1HGCM82633A004353", href: "https://example.invalid/test.pdf" }])
+  assert.equal(archive("1HGCM82633A004353"), undefined)
+  assert.equal(archive(vin)?.registrationPeriods?.[0].owner, "Юридическое лицо")
+  assert.equal(archive(vin)?.observedOn, "2025-08-20")
+  assert.doesNotMatch(JSON.stringify(archive(vin)), /private/)
+  const report = await collectVehicleHistory({ type: "vin", value: vin }, { publicRegistration: async (value) => archive(value) })
+  assert.equal(report.sections.identity.find((check) => check.observedOn)?.vehicleName, "LADA Vesta · 2021")
+  assert.equal(parseVehicleRegistration({ success: 1, testMode: true, record: { vin, ownershipPeriods: periods } }, vin).status, "unavailable")
+})
+
+test("insurance records require document VIN and keep insurer, dates and purpose", async () => {
+  const policy = { vin, startDate: "2024-11-08", endDate: "2025-11-07", companyName: "АО «Пример»", purposeType: "PERSONAL", policyNumber: "hidden-policy" }
+  const doc = { success: 1, query: { vin }, found: 2, policies: [policy, { ...policy, vin: "1HGCM82633A004353" }] }
+  const checks = parseVehiclePolicies(doc, vin)
+  assert.equal(checks.length, 1)
+  assert.equal(checks[0].status, "found")
+  assert.match(JSON.stringify(checks), /08.11.2024/)
+  assert.doesNotMatch(JSON.stringify(checks), /hidden-policy/)
+  assert.equal(parseVehiclePolicies({ ...doc, found: 0, policies: [] }, vin)[0].status, "empty")
+  const methods: string[] = []
+  const report = await collectVehicleHistory({ type: "vin", value: vin }, {
+    registrationEnabled: true, policyHistoryEnabled: true,
+    registry: async (method) => { methods.push(method); return method === "osago-history" ? doc : {} },
+  })
+  assert.ok(methods.includes("vin") && methods.includes("osago-history"))
+  assert.equal(report.sections.insurance[0].status, "found")
+  assert.equal(report.sections.insurance.find(({ title }) => title.includes("выплаты"))?.status, "not_checked")
+})
 
 test("only adjacent labelled identifiers in the full act feed the court lookup", () => {
   const query = { type: "plate", value: plate } as const
@@ -454,7 +491,7 @@ test("queries the public archive by exact plate and VIN without exposing raw lis
   assert.equal(plateHits[0].archivedVin, vin)
   const noPlate = lookup({ type: "plate", value: "А123ВС78" })[0]
   assert.equal(noPlate.status, "empty")
-  assert.deepEqual(noPlate.fields?.at(-1), { label: "Альфа-Лизинг", value: "Архив только по VIN" })
+  assert.equal(noPlate.fields, undefined)
   const vinHits = lookup({ type: "vin", value: vin })
   assert.deepEqual(vinHits.map(({ source }) => source.split(" · ")[0]), ["Сбербанк-АСТ", "Альфа-Лизинг"])
   assert.equal(vinHits[1].vehicleName, "LADA Vesta · 2020")

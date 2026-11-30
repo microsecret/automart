@@ -48,22 +48,18 @@ function archiveRecord(value: unknown): ArchiveRecord | null {
 export function createVehicleArchive(payload: unknown) {
   if (!Array.isArray(payload) || !payload.length) throw new Error("Invalid vehicle archive")
   const records = { vin: new Map<string, ArchiveRecord[]>(), plate: new Map<string, ArchiveRecord[]>() }
-  const coverage = new Map<Catalog, { vin: number; plate: number }>()
   for (const entry of payload) {
     const record = archiveRecord(entry)
     if (!record) continue
-    const totals = coverage.get(record.source) ?? { vin: 0, plate: 0 }
-    coverage.set(record.source, totals)
     for (const type of ["vin", "plate"] as const) {
       const key = record[type]
       if (!key) continue
-      totals[type]++
       const rows = records[type].get(key) ?? []
       rows.push(record)
       records[type].set(key, rows)
     }
   }
-  if (!coverage.size) throw new Error("No valid vehicle archive records")
+  if (!records.vin.size && !records.plate.size) throw new Error("No valid vehicle archive records")
 
   return (query: HistoryIdentifier): HistoryCheck[] => {
     const opposite = query.type === "plate" ? "vin" : "plate"
@@ -110,11 +106,7 @@ export function createVehicleArchive(payload: unknown) {
     if (results.length) return results
     return [{
       title: "Архив торгов и объявлений", source: archiveSource, status: "empty",
-      summary: "В сохранённых публикациях совпадений по этому идентификатору нет. Счётчики показывают, какие площадки можно проверить по введённому ключу.",
-      fields: [...coverage].map(([source, totals]) => ({ label: catalogs[source].label,
-        value: totals[query.type] ? `${numberFormat.format(totals[query.type])} · ${query.type === "plate" ? "есть госномер" : "есть VIN"}`
-          : query.type === "plate" ? "Архив только по VIN" : "В архиве нет VIN",
-      })),
+      summary: "В сохранённых публикациях нет совпадений по этому автомобилю.",
     }]
   }
 }

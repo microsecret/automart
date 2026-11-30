@@ -1,0 +1,107 @@
+"""Export vehicle facts from public ATC attachments with registration results."""
+
+import argparse
+from datetime import date
+import json
+from pathlib import Path
+import re
+from urllib.parse import unquote
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+import pymupdf
+
+URL = re.compile(r"https://atctrade\.ru/files/download/\d{1,15}/(?:[A-Za-z0-9_.-]|%[A-Fa-f0-9]{2})+\.pdf")
+VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
+HEADING = "Периоды владения транспортным средством"
+MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
+PERIOD = re.compile(r"[сc]\s+(\d{2}\.\d{2}\.\d{4})\s+по\s+(\d{2}\.\d{2}\.\d{4}|настоящее время)\s*:\s*(физическое лицо|юридическое лицо)", re.I)
+MAX_BYTES = 12 * 1024 * 1024
+
+
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
+def iso_russian(value):
+    day, month, year = map(int, value.split("."))
+    return date(year, month, day).isoformat()
+
+
+def snapshot(raw, href):
+    with pymupdf.open(stream=raw, filetype="pdf") as document:
+        if document.needs_pass or document.page_count > 120:
+            raise ValueError("PDF is encrypted or exceeds page limit")
+        text = "\n".join(page.get_text(sort=True) for page in document)
+    lines = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    results = []
+    for heading, line in enumerate(lines):
+        if line != HEADING:
+            continue
+        start = max(0, heading - 8)
+        timestamp = next((
+            re.search(r"Проверка проведена (\d{1,2}) ([а-я]+) (\d{4})\s*г\.", candidate, re.I)
+            for candidate in reversed(lines[start:heading])
+            if "Проверка проведена" in candidate
+        ), None)
+        if not timestamp or timestamp[2].lower() not in MONTHS:
+            continue
+        observed = date(int(timestamp[3]), MONTHS.index(timestamp[2].lower()) + 1, int(timestamp[1])).isoformat()
+        end = next((i for i in range(heading + 1, min(len(lines), heading + 170))
+                    if lines[i].startswith("Проверка на участие в дорожно-транспортных происшествиях")), None)
+        if end is None:
+            continue
+        section = lines[heading + 1:end]
+        values = {}
+        for index, row in enumerate(section[:-1]):
+            if ":" in row and len(row) <= 100:
+                label, remainder = row.split(":", 1)
+                values.setdefault(label.strip(), remainder.strip() or section[index + 1])
+        heading_text = " ".join(lines[max(0, heading - 30):heading])
+        report_vin = re.search(r"Результаты проверок по ([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])", heading_text)
+        vin = values.get("Идентификационный номер (VIN)", "")
+        if not report_vin or not VIN.fullmatch(vin) or report_vin[1] != vin:
+            continue
+        periods = []
+        for match in PERIOD.finditer(" ".join(section)):
+            from_date = iso_russian(match[1])
+            to_date = None if match[2].lower() == "настоящее время" else iso_russian(match[2])
+            if from_date <= observed and (to_date is None or from_date <= to_date <= observed):
+                periods.append({"from": from_date, "to": to_date, "personType": match[3].capitalize()})
+        if not periods:
+            continue
+        fields = ("Марка и(или) модель", "Год выпуска", "Цвет кузова (кабины)", "Рабочий объем (см³)")
+        vehicle = {key: values[name] for key, name in zip(("model", "year", "color", "engineVolume"), fields) if name in values}
+        power = values.get("Мощность (кВт/л.с.)", "").partition("/")[2].strip()
+        if power:
+            vehicle["powerHp"] = power
+        if values.get("Статус записи", "").lower() == "действующая":
+            vehicle["recordStatus"] = "действующая"
+        results.append({"vin": vin, "href": href, "observedOn": observed, "vehicle": vehicle, "periods": periods})
+    if len(results) != 1:
+        raise ValueError("Registration section does not identify exactly one car")
+    return results[0]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("urls", nargs="+")
+    paths = parser.parse_args()
+    entries = []
+    opener = build_opener(NoRedirects())
+    for href in dict.fromkeys(paths.urls):
+        if not URL.fullmatch(href) or any(c in unquote(href.rsplit("/", 1)[1]) for c in "/\\"):
+            raise ValueError("Use a public ATC attachment URL")
+        with opener.open(Request(href, headers={"Accept": "application/pdf"}), timeout=15) as response:
+            raw = response.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES or not raw.startswith(b"%PDF-"):
+            raise ValueError("Attachment is not a supported PDF")
+        entries.append(snapshot(raw, href))
+    with paths.output.open("x", encoding="utf-8") as output:
+        json.dump(entries, output, ensure_ascii=False, separators=(",", ":"))
+    print(f"Exported {len(entries)} public registration snapshots")
+
+
+if __name__ == "__main__":
+    main()
