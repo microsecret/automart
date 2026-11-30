@@ -20,10 +20,30 @@ import { createTaxiRegistry } from "../src/lib/vehicle-history-taxi.ts"
 import { parseMoscowCourtSearch } from "../src/lib/vehicle-history-courts.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { atcSearchUrl, parseAtcSearch } from "../src/lib/vehicle-history-atc.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseRadSearch } from "../src/lib/vehicle-history-rad.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
+
+test("RAD pairs explicit identifiers inside one public lot and tracks an incomplete response", () => {
+  const query = { type: "plate", value: plate } as const
+  const url = "https://auction-house.ru/catalog/dvizhimoe/transport/legkovye-avto/" + "a".repeat(245)
+  const offer = { name: `Легковой автомобиль, государственный номер  ${plate}, VIN: ${vin}, имя скрыто`, url, price: 150_000, currency: "RUR" }
+  const [check] = parseRadSearch({ hits: 1, offers: [offer] }, query)
+  assert.equal(check.status, "found")
+  assert.equal(check.archivedVin, vin)
+  assert.equal(check.evidence?.href, url)
+  assert.equal(check.fields?.length, 2)
+  assert.doesNotMatch(JSON.stringify(check), /имя скрыто/)
+  assert.equal(parseRadSearch({ hits: 1, offers: [offer] }, { type: "vin", value: vin })[0].archivedPlate, plate)
+  assert.equal(parseRadSearch({ hits: 2, offers: [offer] }, query)[0].moreMatches, true)
+  assert.equal(parseRadSearch({ hits: 1, offers: [{ ...offer, name: `Совпадение строк ${plate} VIN: ${vin}` }] }, query)[0].status, "not_checked")
+  assert.equal(parseRadSearch({ hits: 1, offers: [{ ...offer, url: "https://other.invalid/" }] }, query)[0].evidence, undefined)
+  assert.equal(parseRadSearch({ hits: 0, offers: [] }, query)[0].status, "empty")
+  assert.equal(parseRadSearch({ hits: 0 }, query)[0].status, "unavailable")
+})
 
 test("ATC searches in Windows-1251 and pairs identifiers within one lot", () => {
   const query = { type: "plate", value: "Н673АА102" } as const
@@ -340,14 +360,39 @@ test("queries the public archive by exact plate and VIN without exposing raw lis
   const lookup = createVehicleArchive([
     row, row, { ...row, url: "https://another.example/item?id=7" },
     { ...row, source: "tbankrot", url: "https://tbankrot.ru/item?id=123" },
-    { ...row, source: "alfaleasing", plate: null, url: "https://alfaleasing.ru/rasprodazha-avto-s-probegom/legkovye/" },
+    { ...row, source: "alfaleasing", plate: null, url: "https://alfaleasing.ru/rasprodazha-avto-s-probegom/legkovye/",
+      vehicle: { make: "LADA", model: "Vesta", year: 2020, mileage: 17300, price: 700000, ownerName: "hidden" } },
   ])
   const plateHits = lookup({ type: "plate", value: plate })
   assert.equal(plateHits.length, 1)
   assert.equal(plateHits[0].archivedVin, vin)
-  assert.equal(lookup({ type: "plate", value: "А123ВС78" })[0].status, "empty")
-  assert.deepEqual(lookup({ type: "vin", value: vin }).map(({ source }) => source.split(" · ")[0]), ["Сбербанк-АСТ", "Альфа-Лизинг"])
+  const noPlate = lookup({ type: "plate", value: "А123ВС78" })[0]
+  assert.equal(noPlate.status, "empty")
+  assert.deepEqual(noPlate.fields?.at(-1), { label: "Альфа-Лизинг", value: "Архив только по VIN" })
+  const vinHits = lookup({ type: "vin", value: vin })
+  assert.deepEqual(vinHits.map(({ source }) => source.split(" · ")[0]), ["Сбербанк-АСТ", "Альфа-Лизинг"])
+  assert.equal(vinHits[1].vehicleName, "LADA Vesta · 2020")
+  assert.deepEqual(vinHits[1].fields?.slice(-2).map(({ label }) => label), ["Пробег из публикации", "Цена на дату сохранения"])
+  assert.doesNotMatch(JSON.stringify(vinHits), /ownerName|hidden/)
   assert.doesNotMatch(JSON.stringify(plateHits), /lot_name|hidden|another.example/)
+})
+
+test("scans all archived matches for identity before limiting visible publications", async () => {
+  const row = { source: "torgi_gov", plate, indexedOn: "2026-09-01" }
+  const lots = Array.from({ length: 10 }, (_, i) => ({ ...row, url: `https://torgi.gov.ru/new/public/lots/lot/24000001340000000${i}_1` }))
+  const run = (rows: Record<string, unknown>[]) => {
+    const lookup = createVehicleArchive(rows)
+    return collectVehicleHistory({ type: "plate", value: plate }, {
+      platePublications: async (identifier) => lookup(identifier), russianRecalls: async (identifier) => noRecall(identifier),
+    })
+  }
+  const report = await run([...lots.slice(0, 9), { ...lots[9], vin }])
+  assert.equal(report.plateChecks?.length, 7)
+  assert.equal(report.plateChecks?.[0].archivedVin, vin)
+  assert.equal(report.archiveVinDetails?.vin, vin)
+  const conflict = await run([...lots.slice(0, 8), { ...lots[8], vin: "1HGCM82633A004353" }, { ...lots[9], vin }])
+  assert.equal(conflict.archiveVinDetails, undefined)
+  assert.ok(conflict.plateChecks?.some((check) => check.archivedVin === "1HGCM82633A004353"))
 })
 
 test("online auction search distinguishes empty, ambiguous and invalid pages", () => {
