@@ -142,7 +142,8 @@ test("published inspection resolves the historical plate and keeps the dated mil
   const plate = "А123ВС102"
   const vin = "XTA21043000001234"
   const row = { source: "nis_inspection", vin, plate, indexedOn: "2026-10-30", inspectedOn: "2023-07-20",
-    url: "https://nistp.ru/files/com/PH/upload/19/22/102212219.pdf#page=29", vehicle: { mileage: 117_135 } }
+    url: "https://nistp.ru/files/com/PH/upload/19/22/102212219.pdf#page=29", vehicle: { mileage: 117_135 },
+    damagedParts: ["hood", "rear-left-door", "rear-left-door", "not-a-body-part"] }
   const archive = createVehicleArchive([row])
   const report = await collectVehicleHistory({ type: "plate", value: plate }, {
     platePublications: async (query) => archive(query),
@@ -153,9 +154,21 @@ test("published inspection resolves the historical plate and keeps the dated mil
   assert.deepEqual(reportVehicleEvidence(report).mileage.map(({ reading }) => reading), [
     { km: 117_135, kind: "inspection", date: "2023-07-20" },
   ])
+  assert.deepEqual(reportVehicleEvidence(report).mileage[0].check.damagedParts, ["hood", "rear-left-door"])
+  assert.equal(historyHighlights(report).find(({ title }) => title === "ДТП")?.status, "not_checked")
   assert.throws(() => createVehicleArchive([{ ...row, url: row.url.replace("#page=29", "#page=121") }]))
   assert.throws(() => createVehicleArchive([{ ...row, inspectedOn: "2023-02-30" }]))
   assert.throws(() => createVehicleArchive([{ ...row, vin: undefined }]))
+})
+
+test("links to the Federal Notary Chamber and ignores provider demo records", async () => {
+  const vin = "XTA21043000001234"
+  const report = await collectVehicleHistory({ type: "vin", value: vin }, {
+    registry: async () => ({ success: 1, testMode: true, query: { vin }, found: 1, active_count: 1, hasAccidents: true }),
+  })
+  assert.equal(report.sections.finance[0].status, "unavailable")
+  assert.equal(report.sections.finance[0].evidence?.href, "https://www.reestr-zalogov.ru/state/index")
+  assert.equal(report.sections.traffic[0].status, "unavailable")
 })
 
 test("preserves photographs and seller mileage by plate without merging records for a different VIN", async () => {

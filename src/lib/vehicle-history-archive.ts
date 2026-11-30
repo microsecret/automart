@@ -1,6 +1,6 @@
 import { open } from "node:fs/promises"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier } from "./vehicle-history.ts"
+import { historyDamageParts, parseHistoryIdentifier, type HistoryCheck, type HistoryDamagePart, type HistoryIdentifier } from "./vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { vehicleHistoryIsoDate } from "./vehicle-history-registration.ts"
 
@@ -16,7 +16,8 @@ const catalogs = {
 
 type Catalog = keyof typeof catalogs
 type ArchiveVehicle = { make?: string; model?: string; year?: number; mileage?: number; price?: number }
-type ArchiveRecord = { source: Catalog; vin?: string; plate?: string; url: string; indexedOn: string; inspectedOn?: string; vehicle?: ArchiveVehicle }
+type ArchiveRecord = { source: Catalog; vin?: string; plate?: string; url: string; indexedOn: string; inspectedOn?: string;
+  damagedParts?: HistoryDamagePart[]; vehicle?: ArchiveVehicle }
 const archiveSource = "Архив проекта «Проверка Авто»"
 const maxBytes = 4 * 1024 * 1024
 const numberFormat = new Intl.NumberFormat("ru-RU")
@@ -52,8 +53,11 @@ function archiveRecord(value: unknown): ArchiveRecord | null {
       vin?.type !== "vin" || plate?.type !== "plate" || !/^\/files\/com\/PH\/upload\/\d{1,4}\/\d{1,4}\/\d{1,15}\.pdf$/.test(url.pathname) ||
       !/^#page=(?:[1-9]\d?|1[01]\d|120)$/.test(url.hash)) return null
   } else if (url.hash) return null
+  const damagedParts = inspectedOn && Array.isArray(row.damagedParts)
+    ? [...new Set(row.damagedParts.filter((part): part is HistoryDamagePart =>
+      typeof part === "string" && Object.hasOwn(historyDamageParts, part)))] : undefined
   return { source, vin: vin?.type === "vin" ? vin.value : undefined, plate: plate?.type === "plate" ? plate.value : undefined,
-    url: url.href, indexedOn: row.indexedOn, inspectedOn: inspectedOn ?? undefined, vehicle }
+    url: url.href, indexedOn: row.indexedOn, inspectedOn: inspectedOn ?? undefined, damagedParts, vehicle }
 }
 
 export function createVehicleArchive(payload: unknown) {
@@ -95,6 +99,7 @@ export function createVehicleArchive(payload: unknown) {
         : query.type === "plate" ? "Номер указан в архивной публикации. Текущая связь номера с VIN требует сверки."
         : "В архивной публикации найден этот VIN. Статус объявления и состояние автомобиля могли измениться.",
       observedOn: row.inspectedOn,
+      damagedParts: row.damagedParts,
       searchedBy: query.type,
       mileage: row.vehicle?.mileage != null ? {
         km: row.vehicle.mileage, kind: row.inspectedOn ? "inspection" : "archive",

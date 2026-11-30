@@ -11,8 +11,9 @@ import {
 } from "@tabler/icons-react"
 import { ApiClientError, fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import {
-  historyDemo, historyHighlights, historyMileageLabels, historySectionIds, historySectionLabel, historySections, historyStatusLabels,
-  parseHistoryIdentifier, reportSectionChecks, reportVehicleEvidence, sectionStatus, type HistoryCheck, type HistoryHighlight, type HistoryReport, type HistorySection,
+  historyDamageParts, historyDemo, historyHighlights, historyMileageLabels, historySectionIds, historySectionLabel, historySections, historyStatusLabels,
+  parseHistoryIdentifier, reportSectionChecks, reportVehicleEvidence, sectionStatus, type HistoryCheck, type HistoryDamagePart,
+  type HistoryHighlight, type HistoryReport, type HistorySection,
 } from "@/lib/vehicle-history"
 import styles from "./page.module.css"
 
@@ -104,6 +105,34 @@ function PublicationLink({ href, children }: { href: string; children: string })
     : <a className={styles.evidenceLink} href={href} target="_blank" rel="noreferrer">{children}</a>
 }
 
+const bodyLayout = [
+  "front-bumper",
+  "front-left-fender", "hood", "front-right-fender",
+  "front-left-door", null, "front-right-door",
+  "rear-left-door", null, "rear-right-door",
+  "rear-left-fender", null, "rear-right-fender",
+  "rear-bumper",
+] as const satisfies readonly (HistoryDamagePart | null)[]
+
+function InspectionDamage({ check }: { check: HistoryCheck }) {
+  if (!check.damagedParts?.length || !check.evidence || !check.mileage?.date) return null
+  const damaged = new Set(check.damagedParts)
+  return <figure className={styles.damage}>
+    <div className={styles.damageMap} aria-hidden="true">
+      {bodyLayout.map((part, index) => part
+        ? <span key={part} data-bumper={part.endsWith("bumper")} data-damaged={damaged.has(part)}>{historyDamageParts[part]}</span>
+        : <span key={index} className={styles.damageCabin} />)}
+    </div>
+    <figcaption>
+      <strong>Повреждения по акту осмотра</strong>
+      <span>{check.source} · <time dateTime={check.mileage.date}>{formatRegistrationDate(check.mileage.date)}</time></span>
+      <p>{check.damagedParts.map((part) => historyDamageParts[part]).join(", ")}.</p>
+      <p>Схема показывает отмеченные в акте детали. Причина повреждений в этом отчёте не установлена.</p>
+      <PublicationLink href={check.evidence.href}>{check.evidence.label}</PublicationLink>
+    </figcaption>
+  </figure>
+}
+
 function VehicleEvidence({ report, print = false }: { report: HistoryReport; print?: boolean }) {
   const { mileage, photos } = reportVehicleEvidence(report)
   const titleId = print ? "history-print-evidence" : "history-evidence"
@@ -122,6 +151,9 @@ function VehicleEvidence({ report, print = false }: { report: HistoryReport; pri
         {check.evidence && <PublicationLink href={check.evidence.href}>{check.evidence.label}</PublicationLink>}
       </li>)}
     </ol>}
+    {mileage.filter(({ check }) => check.damagedParts?.length).map(({ check }) => (
+      <InspectionDamage key={check.evidence?.href} check={check} />
+    ))}
     {photos.length > 0 && <ul className={styles.evidencePhotos}>
       {photos.map(({ src, caption, href, check }) => <li key={src}>
         <figure className={styles.evidencePhoto}>

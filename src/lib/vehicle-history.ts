@@ -23,6 +23,14 @@ export const historyStatusLabels: Record<HistoryStatus, string> = {
 export type HistoryIdentifier = { type: "vin" | "plate"; value: string }
 export type HistoryRegistrationPeriod = { from: string; to: string | null; owner: string; ongoing?: true }
 export type HistoryMileage = { km: number; kind: "inspection" | "auction" | "listing" | "archive"; date?: string }
+export const historyDamageParts = {
+  "front-bumper": "Передний бампер", "rear-bumper": "Задний бампер", hood: "Капот",
+  "front-left-fender": "Переднее левое крыло", "front-right-fender": "Переднее правое крыло",
+  "rear-left-fender": "Заднее левое крыло", "rear-right-fender": "Заднее правое крыло",
+  "front-left-door": "Передняя левая дверь", "front-right-door": "Передняя правая дверь",
+  "rear-left-door": "Задняя левая дверь", "rear-right-door": "Задняя правая дверь",
+} as const
+export type HistoryDamagePart = keyof typeof historyDamageParts
 export type HistoryCheck = {
   title: string
   source: string
@@ -39,6 +47,7 @@ export type HistoryCheck = {
   fields?: { label: string; value: string }[]
   registrationPeriods?: HistoryRegistrationPeriod[]
   mileage?: HistoryMileage
+  damagedParts?: HistoryDamagePart[]
   observedOn?: string
   evidence?: { href: string; label: string; photo?: { src: string; caption: string }; photos?: { src: string; caption: string }[] }
 }

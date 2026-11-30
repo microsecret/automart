@@ -18,6 +18,13 @@ URL = re.compile(
 VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
 NIS_INSPECTION_URL = re.compile(r"https://nistp\.ru/files/com/PH/upload/\d{1,4}/\d{1,4}/\d{1,15}\.pdf")
 PLATE = r"[АВЕКМНОРСТУХ]\d{3}[АВЕКМНОРСТУХ]{2}\d{2,3}"
+DAMAGE_PARTS = {
+    "Бампер пер": "front-bumper", "Бампер зад": "rear-bumper", "Капот": "hood",
+    "Крыло пер лев": "front-left-fender", "Крыло пер прав": "front-right-fender",
+    "Крыло зад лев": "rear-left-fender", "Крыло зад прав": "rear-right-fender",
+    "Дверь пер лев": "front-left-door", "Дверь пер прав": "front-right-door",
+    "Дверь зад лев": "rear-left-door", "Дверь зад прав": "rear-right-door",
+}
 HEADING = "Периоды владения транспортным средством"
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
 PERIOD = re.compile(r"[сc]\s+(\d{2}\.\d{2}\.\d{4})\s+по\s+(\d{2}\.\d{2}\.\d{4}|настоящее время)\s*:\s*(физическое лицо|юридическое лицо)", re.I)
@@ -95,7 +102,8 @@ def inspection(raw, href):
         if document.needs_pass or document.page_count > 120:
             raise ValueError("PDF is encrypted or exceeds page limit")
         for page in document:
-            lines = [" ".join(line.split()) for line in page.get_text(sort=True).splitlines()]
+            raw_lines = page.get_text(sort=True).splitlines()
+            lines = [" ".join(line.split()) for line in raw_lines]
             if sum(line.startswith("Акт осмотра транспортного средства №") for line in lines) != 1:
                 continue
             dates = [m[1] for line in lines if (m := re.fullmatch(
@@ -114,9 +122,19 @@ def inspection(raw, href):
                 continue
             observed = iso_russian(dates[0])
             if observed <= date.today().isoformat() and 0 <= readings[0] <= 9_999_999:
+                parts = set()
+                table = next((i for i, line in enumerate(lines) if "Характеристика повреждений" in line), None)
+                if table is not None:
+                    for line in raw_lines[table + 1:]:
+                        match = re.match(
+                            r"^\s*\d{1,2}\s+([^\d]+?)\s{2,}(?:глубок|скол|царапин|задир|небольшая вмятин|неоригинальная деталь[^\n]*коррози)",
+                            line, re.I)
+                        if match and match[1] in DAMAGE_PARTS:
+                            parts.add(DAMAGE_PARTS[match[1]])
                 results.append({"source": "nis_inspection", "vin": vins[0], "plate": plates[0],
                                 "url": href + f"#page={page.number + 1}", "indexedOn": date.today().isoformat(),
-                                "inspectedOn": observed, "vehicle": {"mileage": readings[0]}})
+                                "inspectedOn": observed, "vehicle": {"mileage": readings[0]},
+                                **({"damagedParts": sorted(parts)} if parts else {})})
     if len(results) != 1:
         raise ValueError("Attachment does not contain exactly one supported vehicle inspection")
     return results[0]

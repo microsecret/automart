@@ -287,6 +287,20 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
 .evidencePhoto img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 8px;
   background: var(--market-surface-subtle); }
 .evidencePhoto figcaption { display: grid; gap: .18rem; margin-block-start: .35rem; font-size: .8rem; color: var(--market-ink-soft); }
+.damage { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: .85rem 1rem;
+  align-items: start; margin: 1rem 0; }
+.damageMap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .18rem;
+  padding: .35rem; border: 1px solid var(--market-line); border-radius: 1.1rem; }
+.damageMap span { display: grid; place-items: center; min-height: 2.75rem; border-radius: .4rem; padding: .2rem;
+  background: var(--market-surface-subtle); color: var(--market-ink-soft); font-size: .63rem; line-height: 1.17; text-align: center; }
+.damageMap span[data-bumper=true] { grid-column: 1 / -1; min-height: 1.6rem; }
+.damageMap span[data-damaged=true] { background: var(--market-warning-surface); color: var(--market-warning-text); font-weight: 700;
+  border: 1px solid currentColor; }
+.damageMap .damageCabin { background: transparent; }
+.damage figcaption { font-size: .85rem; color: var(--market-ink-soft); }
+.damage figcaption strong, .damage figcaption span { display: block; }
+.damage figcaption strong { color: var(--market-ink); font-size: .98rem; }
+.damage figcaption p { margin: .4rem 0; }
 .evidenceLink { color: var(--market-primary); font-size: .88rem; text-underline-offset: .2em; }
 .status { border-radius: 4px; padding: .15rem .4rem; font-weight: 650; background: var(--market-surface-subtle); color: var(--market-ink-soft); font-size: .75rem; }
 .status[data-status=found] { background: var(--market-success-surface); color: var(--market-success-text); }
@@ -324,6 +338,8 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
   .highlight { padding: .55rem .65rem; }
   .registration li { grid-template-columns: 1fr; }
   .mileageList li { grid-template-columns: minmax(0, 1fr); }
+  .damage { grid-template-columns: minmax(0, 1fr); }
+  .damageMap { max-width: 17rem; }
 }
 
 @media print {
@@ -359,6 +375,7 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
   .printReport .mileageList li { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); break-inside: avoid; }
   .printReport .evidencePhotos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .printReport .evidencePhoto { break-inside: avoid; }
+  .printReport .damage { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); break-inside: avoid; }
   .printSection .evidenceLink { color: #0b5359; }
   .printNote { color: #7c3e0a; font-weight: 700; }
 }

@@ -9,6 +9,7 @@ import { findRegistrationSnapshot } from "./vehicle-history-registration-archive
 
 const MAX_SOURCE_BYTES = 256 * 1024
 const PROVIDER = "AvtoVinCod"
+const pledgeEvidence = { href: "https://www.reestr-zalogov.ru/state/index", label: "Проверить VIN в реестре ФНП" }
 type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score" | "vin" | "osago-history"
 type JsonRecord = Record<string, unknown>
 type HistorySources = {
@@ -164,7 +165,7 @@ async function checkRegistry(method: keyof typeof registryTitles, vin: string, r
   const source = method === "pledge" ? "ФНП через AvtoVinCod" : PROVIDER
   try {
     const data = record(await registry(method, vin))
-    if (data.success !== 1) return unavailable(title, source)
+    if (data.success !== 1 || data.testMode === true) return unavailable(title, source)
     if (method === "score") {
       if (data.found === 0) return unavailable(title, source, "VIN отсутствует в базе источника. Ограничения и розыск не проверены.")
       const status = record(data.status)
@@ -185,6 +186,7 @@ async function checkRegistry(method: keyof typeof registryTitles, vin: string, r
       return {
         title, source, status: data.found > 0 ? "found" : "empty",
         summary: "Сведения относятся к реестру уведомлений о залоге. Наличие кредита проверяется отдельно.",
+        evidence: pledgeEvidence,
         fields: [{ label: "Всего уведомлений", value: String(data.found) }, { label: "Действующих залогов", value: String(data.active_count) }],
       }
     }
@@ -443,6 +445,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     !confirmedTaxi.some((check) => check.status === "found" && check.source === candidate.source && check.title === candidate.title))] : inputTaxi
   sections.traffic.push(accidents, restrictions, ...taxiResults, ...vinCourt,
     ...inputCourt.filter(({ evidence }) => !evidence || !vinCourtLinks.has(evidence.href)))
-  sections.finance.push(pledge, unchecked("Лизинг и обременения", "Автоматический доступ к сообщениям реестра пока недоступен.", "Федресурс"), ...finance)
+  sections.finance.push({ ...pledge, evidence: pledgeEvidence },
+    unchecked("Лизинг и обременения", "Автоматический доступ к сообщениям реестра пока недоступен.", "Федресурс"), ...finance)
   return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails, archivePlateDetails }
 }
