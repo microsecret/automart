@@ -2,6 +2,8 @@
 import { configuredHistoryProxy, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier } from "./vehicle-history.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { vehicleHistoryIsoDate } from "./vehicle-history-registration.ts"
 
 const source = "ГИС «Торги»"
 const title = "Публикации государственных торгов"
@@ -39,9 +41,8 @@ export function parseTorgiPublications(input: unknown, query: HistoryIdentifier)
   return exact.slice(0, 3).map((row) => {
     const fields: NonNullable<HistoryCheck["fields"]> = [{ label: "Карточка лота", value: String(row.id) }]
     const date = row.noticeFirstVersionPublicationDate
-    if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}T/.test(date)) {
-      fields.push({ label: "Дата извещения", value: date.slice(0, 10).split("-").reverse().join(".") })
-    }
+    const observedOn = typeof date === "string" && /^\d{4}-\d{2}-\d{2}T/.test(date) ? vehicleHistoryIsoDate(date.slice(0, 10)) ?? undefined : undefined
+    if (observedOn) fields.push({ label: "Дата извещения", value: observedOn.split("-").reverse().join(".") })
     const facts = Array.isArray(row.characteristics) ? row.characteristics.map(record) : []
     const property = (codes: string[], pattern: RegExp) => {
       const values = new Set(facts.filter(({ code }) => typeof code === "string" && codes.includes(code))
@@ -68,6 +69,8 @@ export function parseTorgiPublications(input: unknown, query: HistoryIdentifier)
     if (paired) fields.push({ label: paired.type === "vin" ? "VIN, указанный в извещении" : "Госномер из извещения", value: paired.value })
     return {
       title: `Лот государственных торгов ${row.id}`, source, status: "found", fields,
+      searchedBy: query.type, observedOn,
+      mileage: mileage ? { km: Number(mileage), kind: "auction", date: observedOn } : undefined,
       vehicleName: make && model && year ? `${make} ${model} · ${year}` : undefined,
       archivedVin: paired?.type === "vin" ? paired.value : undefined,
       archivedPlate: paired?.type === "plate" ? paired.value : undefined,

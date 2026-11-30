@@ -11,8 +11,8 @@ import {
 } from "@tabler/icons-react"
 import { ApiClientError, fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import {
-  historyDemo, historyHighlights, historySectionIds, historySectionLabel, historySections, historyStatusLabels,
-  parseHistoryIdentifier, reportSectionChecks, sectionStatus, type HistoryCheck, type HistoryHighlight, type HistoryReport, type HistorySection,
+  historyDemo, historyHighlights, historyMileageLabels, historySectionIds, historySectionLabel, historySections, historyStatusLabels,
+  parseHistoryIdentifier, reportSectionChecks, reportVehicleEvidence, sectionStatus, type HistoryCheck, type HistoryHighlight, type HistoryReport, type HistorySection,
 } from "@/lib/vehicle-history"
 import styles from "./page.module.css"
 
@@ -68,14 +68,7 @@ function CheckDetails({ check }: { check: HistoryCheck }) {
           <div key={`${label}-${index}`}><dt>{label}</dt><dd>{value}</dd></div>
         ))}</dl>
       ) : null}
-      {check.evidence?.photo && <figure className={styles.evidencePhoto}>
-        <Image src={check.evidence.photo.src} alt={check.evidence.photo.caption} width={480} height={300} unoptimized
-          loading="eager" referrerPolicy="no-referrer" />
-        <figcaption>{check.evidence.photo.caption}</figcaption>
-      </figure>}
-      {check.evidence && (check.evidence.href.startsWith("/") ?
-        <Link className={styles.evidenceLink} href={check.evidence.href} prefetch={false}>{check.evidence.label}</Link> :
-        <a className={styles.evidenceLink} href={check.evidence.href} target="_blank" rel="noreferrer">{check.evidence.label}</a>)}
+      {check.evidence && <PublicationLink href={check.evidence.href}>{check.evidence.label}</PublicationLink>}
       <p className={styles.sourceName}>{check.source}</p>
     </div>
   )
@@ -103,6 +96,45 @@ function PublicationResults({ checks, print = false }: { checks: HistoryCheck[];
 
 const registrationDayFormat = new Intl.NumberFormat("ru-RU", { style: "unit", unit: "day", unitDisplay: "long" })
 const formatRegistrationDate = (iso: string) => iso.split("-").reverse().join(".")
+const mileageFormat = new Intl.NumberFormat("ru-RU", { style: "unit", unit: "kilometer" })
+const mileageDateLabels = { inspection: "Осмотр", auction: "Извещение", archive: "Сохранено", listing: "Публикация" }
+
+function PublicationLink({ href, children }: { href: string; children: string }) {
+  return href.startsWith("/") ? <Link className={styles.evidenceLink} href={href} prefetch={false}>{children}</Link>
+    : <a className={styles.evidenceLink} href={href} target="_blank" rel="noreferrer">{children}</a>
+}
+
+function VehicleEvidence({ report, print = false }: { report: HistoryReport; print?: boolean }) {
+  const { mileage, photos } = reportVehicleEvidence(report)
+  const titleId = print ? "history-print-evidence" : "history-evidence"
+  if (!mileage.length && !photos.length) return null
+  const matchedBy = (check: HistoryCheck) => check.archiveIdentifier?.type === "vin" ? "По VIN из публикации"
+    : check.archiveIdentifier?.type === "plate" ? `Архивный номер ${check.archiveIdentifier.value}`
+      : check.searchedBy === "plate" ? check.archivedVin ? `По госномеру · VIN из записи ${check.archivedVin}` : "По госномеру" : undefined
+  return <section className={styles.vehicleEvidence} aria-labelledby={titleId} tabIndex={print ? undefined : -1} id={titleId + "-section"}>
+    <h2 id={titleId}>Пробег и фотографии</h2>
+    {mileage.length > 0 && <ol className={styles.mileageList}>
+      {mileage.map(({ reading, check }) => <li key={[check.evidence?.href ?? check.source, reading.km, reading.date].join("|")}>
+        <strong>{mileageFormat.format(reading.km)}</strong>
+        <span>{historyMileageLabels[reading.kind]}</span>
+        {reading.date && <span>{mileageDateLabels[reading.kind]} <time dateTime={reading.date}>{formatRegistrationDate(reading.date)}</time></span>}
+        <span>{check.source}{matchedBy(check) && <> · {matchedBy(check)}</>}</span>
+        {check.evidence && <PublicationLink href={check.evidence.href}>{check.evidence.label}</PublicationLink>}
+      </li>)}
+    </ol>}
+    {photos.length > 0 && <ul className={styles.evidencePhotos}>
+      {photos.map(({ src, caption, href, check }) => <li key={src}>
+        <figure className={styles.evidencePhoto}>
+          <Image src={src} alt={caption} width={480} height={300} unoptimized loading={print ? "eager" : "lazy"} referrerPolicy="no-referrer" />
+          <figcaption><PublicationLink href={href}>{caption}</PublicationLink>
+            {check.observedOn && <span>Объявление от {formatRegistrationDate(check.observedOn)}</span>}
+            {matchedBy(check) && <span>{matchedBy(check)}</span>}
+          </figcaption>
+        </figure>
+      </li>)}
+    </ul>}
+  </section>
+}
 
 function RegistrationTimeline({ report, print = false }: { report: HistoryReport; print?: boolean }) {
   const check = [...report.sections.identity, ...(report.archiveVinDetails?.checks ?? [])]
@@ -111,10 +143,11 @@ function RegistrationTimeline({ report, print = false }: { report: HistoryReport
   const titleId = print ? "history-print-ownership" : "history-ownership"
   const asOf = check.observedOn ?? report.checkedAt?.slice(0, 10)
   return <section className={styles.registration} aria-labelledby={titleId}>
-    <h2 id={titleId}>Периоды регистрации</h2>
+    <h2 id={titleId}>Периоды регистрации <span className={styles.registrationCount}>{check.registrationPeriods.length}</span></h2>
     <p>{check.source}{check.observedOn && " · " + formatRegistrationDate(check.observedOn)}.
       {check.evidence && <> <a className={styles.evidenceLink} href={check.evidence.href} target="_blank" rel="noreferrer">{check.evidence.label}</a></>}
     </p>
+    <p>Один владелец может фигурировать в нескольких периодах.</p>
     <ol>{check.registrationPeriods.map(({ from, to, owner, ongoing }, index) => {
       const stop = to ?? (ongoing ? asOf : undefined)
       const days = stop ? (Date.parse(stop) - Date.parse(from)) / 86_400_000 : -1
@@ -142,7 +175,8 @@ function ReportHighlights({ highlights, onOpen, titleId }: {
         </>
         return <li key={highlight.title}>
           {onOpen ? <button type="button" className={styles.highlight} onClick={() => onOpen(highlight)}
-            aria-controls="history-source-details">{content}</button>
+            aria-controls={highlight.status === "found" && (highlight.title === "Пробег" || highlight.title === "Фотографии")
+              ? "history-evidence-section" : "history-source-details"}>{content}</button>
             : <div className={styles.highlight}>{content}</div>}
         </li>
       })}
@@ -163,6 +197,7 @@ function ReportPrint({ report }: { report: HistoryReport }) {
       </header>
       {report.demo && <p className={styles.printNote}>Демонстрация с вымышленными данными.</p>}
       <ReportHighlights highlights={historyHighlights(report)} titleId="history-print-highlights" />
+      <VehicleEvidence report={report} print />
       <RegistrationTimeline report={report} print />
       {report.archiveVinDetails && <section className={styles.printSection}>
         <h2>Связь по публикации</h2>
@@ -210,6 +245,14 @@ export default function HistoryCheckPage() {
       detailRef.current?.focus({ preventScroll: true })
       detailRef.current?.scrollIntoView({ block: "nearest" })
     })
+  }
+
+  function openHighlight(highlight: HistoryHighlight) {
+    const evidence = highlight.status === "found" && (highlight.title === "Пробег" || highlight.title === "Фотографии")
+      ? document.getElementById("history-evidence-section") : null
+    if (!evidence) return selectSection(highlight.section, true)
+    evidence.focus({ preventScroll: true })
+    evidence.scrollIntoView({ block: "start" })
   }
 
   function submitVehicle(event: FormEvent<HTMLFormElement>) {
@@ -358,9 +401,9 @@ export default function HistoryCheckPage() {
               : report.vin ? "По VIN" : "По госномеру"}</dd>
           </div>
         </dl>
-        <ReportHighlights highlights={historyHighlights(report)} titleId="history-highlights"
-          onOpen={(highlight) => selectSection(highlight.section, true)} />
+        <ReportHighlights highlights={historyHighlights(report)} titleId="history-highlights" onOpen={openHighlight} />
       </section>
+      <VehicleEvidence report={report} />
       <RegistrationTimeline report={report} />
       <div className={styles.workspace}>
         <aside className={styles.sourceList} ref={sourceListRef} tabIndex={-1}>

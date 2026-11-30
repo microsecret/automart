@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { historyDemo, historyHighlights, historySectionLabel, parseHistoryIdentifier, reportSectionChecks, sectionStatus } from "../src/lib/vehicle-history.ts"
+import { historyDemo, historyHighlights, historySectionLabel, parseHistoryIdentifier, reportSectionChecks, reportVehicleEvidence, sectionStatus } from "../src/lib/vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -136,6 +136,44 @@ test("buyer summary distinguishes missing, empty and positive values", () => {
   assert.equal(byTitle.get("Пробег")?.value.replace(/\s/g, ""), "82000км")
   const noVin = historyHighlights({ ...historyDemo, vin: null })
   assert.equal(noVin.find(({ title }) => title === "Пробег")?.status, "not_checked")
+})
+
+test("published inspection resolves the historical plate and keeps the dated mileage once", async () => {
+  const plate = "А123ВС102"
+  const vin = "XTA21043000001234"
+  const row = { source: "nis_inspection", vin, plate, indexedOn: "2026-10-30", inspectedOn: "2023-07-20",
+    url: "https://nistp.ru/files/com/PH/upload/19/22/102212219.pdf#page=29", vehicle: { mileage: 117_135 } }
+  const archive = createVehicleArchive([row])
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    platePublications: async (query) => archive(query),
+    publications: async (value) => archive({ type: "vin", value }),
+  })
+  assert.equal(report.archiveVinDetails?.vin, vin)
+  assert.equal(report.vin, null)
+  assert.deepEqual(reportVehicleEvidence(report).mileage.map(({ reading }) => reading), [
+    { km: 117_135, kind: "inspection", date: "2023-07-20" },
+  ])
+  assert.throws(() => createVehicleArchive([{ ...row, url: row.url.replace("#page=29", "#page=121") }]))
+  assert.throws(() => createVehicleArchive([{ ...row, inspectedOn: "2023-02-30" }]))
+  assert.throws(() => createVehicleArchive([{ ...row, vin: undefined }]))
+})
+
+test("preserves photographs and seller mileage by plate without merging records for a different VIN", async () => {
+  const vin = "XTA21043000001234"
+  const entry = {
+    title: "Объявление", source: "Объявления LeWheel", summary: "Госномер из объявления", status: "found", searchedBy: "plate",
+    mileage: { km: 123_456, kind: "listing" }, evidence: { href: "/listings/vehicle/1", label: "Карточка",
+      photos: [{ src: "/uploads/one.jpg", caption: "Фото 1" }, { src: "/uploads/two.jpg", caption: "Фото 2" }] },
+  } as const
+  const check = { ...entry, evidence: { ...entry.evidence, photos: [...entry.evidence.photos] } }
+  const report = await collectVehicleHistory({ type: "plate", value: "А123ВС102" }, {
+    platePublications: async () => [check],
+  })
+  const evidence = reportVehicleEvidence(report)
+  assert.equal(evidence.mileage[0]?.reading.km, 123_456)
+  assert.equal(evidence.photos.length, 2)
+  const anotherCar = { ...report, vin, plateChecks: [{ ...check, archivedVin: "XTA21043000001235" }] }
+  assert.deepEqual(reportVehicleEvidence(anotherCar), { mileage: [], photos: [] })
 })
 
 test("graph distinguishes a partial check from a completed empty section", () => {

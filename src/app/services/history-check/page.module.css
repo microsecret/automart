@@ -262,6 +262,7 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
 .check .archiveProvenance { color: var(--market-ink-soft); font-size: .8rem; overflow-wrap: anywhere; }
 .registration { margin: 1.2rem 0; scroll-margin-top: 6rem; }
 .registration h2 { margin: 0; font-size: 1.28rem; line-height: 1.2; }
+.registrationCount { margin-inline-start: .25rem; color: var(--market-primary); font-variant-numeric: tabular-nums; }
 .registration p { margin: .35rem 0 .65rem; color: var(--market-ink-soft); font-size: .84rem; }
 .registration ol { list-style: none; padding: 0; margin: 0; border-bottom: 1px solid var(--market-line); }
 .registration li { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr) minmax(0, .8fr); gap: .25rem .8rem;
@@ -273,9 +274,19 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
 .check h3 { font-size: 1rem; }
 .check p { color: var(--market-muted); font-size: .86rem; line-height: 1.4; }
 .check .sourceName { font-size: .75rem; }
-.evidencePhoto { width: min(100%, 29rem); margin: .3rem 0 .15rem; }
-.evidencePhoto img { display: block; width: 100%; height: auto; max-height: 18rem; object-fit: contain; border-radius: 8px; }
-.evidencePhoto figcaption { margin-top: .2rem; font-size: .75rem; color: var(--market-muted); }
+.vehicleEvidence { margin: 1.2rem 0; scroll-margin-top: 6rem; }
+.vehicleEvidence h2 { margin: 0 0 .65rem; font-size: 1.28rem; line-height: 1.2; }
+.mileageList, .evidencePhotos { margin: 0; padding: 0; list-style: none; }
+.mileageList { border-block-end: 1px solid var(--market-line); }
+.mileageList li { display: grid; grid-template-columns: minmax(7rem, .65fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, .8fr);
+  gap: .35rem .8rem; align-items: baseline; padding: .65rem 0; border-block-start: 1px solid var(--market-line);
+  color: var(--market-ink-soft); font-size: .84rem; overflow-wrap: anywhere; }
+.mileageList li strong { font-size: 1rem; color: var(--market-ink); font-variant-numeric: tabular-nums; }
+.evidencePhotos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .85rem; margin-block-start: .85rem; }
+.evidencePhoto { margin: 0; max-width: 25rem; }
+.evidencePhoto img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: contain; border-radius: 8px;
+  background: var(--market-surface-subtle); }
+.evidencePhoto figcaption { display: grid; gap: .18rem; margin-block-start: .35rem; font-size: .8rem; color: var(--market-ink-soft); }
 .evidenceLink { color: var(--market-primary); font-size: .88rem; text-underline-offset: .2em; }
 .status { border-radius: 4px; padding: .15rem .4rem; font-weight: 650; background: var(--market-surface-subtle); color: var(--market-ink-soft); font-size: .75rem; }
 .status[data-status=found] { background: var(--market-success-surface); color: var(--market-success-text); }
@@ -312,6 +323,7 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
   .highlights li:nth-child(n+3) { border-top: 1px solid var(--market-line); }
   .highlight { padding: .55rem .65rem; }
   .registration li { grid-template-columns: 1fr; }
+  .mileageList li { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media print {
@@ -343,8 +355,10 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
   .printSection h2 { font-size: 1rem; margin: 0 0 .2rem; break-after: avoid; }
   .printSection .check { break-inside: avoid; margin-bottom: .25rem; padding: .33rem .6rem; gap: .12rem; }
   .printSection .facts div { padding: .13rem 0; }
-  .printSection .evidencePhoto { width: min(100%, 28rem); }
-  .printSection .evidencePhoto img { max-height: 8rem; object-position: left; }
+  .printReport .vehicleEvidence h2 { font-size: 1rem; break-after: avoid; }
+  .printReport .mileageList li { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); break-inside: avoid; }
+  .printReport .evidencePhotos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .printReport .evidencePhoto { break-inside: avoid; }
   .printSection .evidenceLink { color: #0b5359; }
   .printNote { color: #7c3e0a; font-weight: 700; }
 }

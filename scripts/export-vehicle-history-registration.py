@@ -1,4 +1,4 @@
-"""Export vehicle facts from public auction attachments with registration results."""
+"""Export registration periods or odometer readings from public auction attachments."""
 
 import argparse
 from datetime import date
@@ -16,6 +16,8 @@ URL = re.compile(
     r"|bankrupt\.centerr\.ru/(?:login|public)/attachments/file/\d{1,15}/(?:[A-Za-z0-9_.-]|%[A-Fa-f0-9]{2})+)\.pdf"
 )
 VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
+NIS_INSPECTION_URL = re.compile(r"https://nistp\.ru/files/com/PH/upload/\d{1,4}/\d{1,4}/\d{1,15}\.pdf")
+PLATE = r"[АВЕКМНОРСТУХ]\d{3}[АВЕКМНОРСТУХ]{2}\d{2,3}"
 HEADING = "Периоды владения транспортным средством"
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
 PERIOD = re.compile(r"[сc]\s+(\d{2}\.\d{2}\.\d{4})\s+по\s+(\d{2}\.\d{2}\.\d{4}|настоящее время)\s*:\s*(физическое лицо|юридическое лицо)", re.I)
@@ -87,24 +89,59 @@ def snapshot(raw, href):
     return results[0]
 
 
+def inspection(raw, href):
+    results = []
+    with pymupdf.open(stream=raw, filetype="pdf") as document:
+        if document.needs_pass or document.page_count > 120:
+            raise ValueError("PDF is encrypted or exceeds page limit")
+        for page in document:
+            lines = [" ".join(line.split()) for line in page.get_text(sort=True).splitlines()]
+            if sum(line.startswith("Акт осмотра транспортного средства №") for line in lines) != 1:
+                continue
+            dates = [m[1] for line in lines if (m := re.fullmatch(
+                r"Дата осмотра \(составления акта осмотра\) (\d{2}\.\d{2}\.\d{4})\.?", line
+            ))]
+            plates = [m[1] for line in lines if (m := re.match(
+                rf"Гос\. регистрационный знак: ({PLATE})(?=\s|$)", line
+            ))]
+            vins = [m[1] for line in lines if (m := re.fullmatch(
+                rf"VIN ({VIN.pattern}) Соответствует регистрационным документам", line
+            ))]
+            readings = [int(m[1].replace(" ", "")) for line in lines if (m := re.fullmatch(
+                r"Пробег ТС по одометру: ([\d ]{1,10}) км", line
+            ))]
+            if len(dates) != 1 or len(plates) != 1 or len(vins) != 1 or len(readings) != 1:
+                continue
+            observed = iso_russian(dates[0])
+            if observed <= date.today().isoformat() and 0 <= readings[0] <= 9_999_999:
+                results.append({"source": "nis_inspection", "vin": vins[0], "plate": plates[0],
+                                "url": href + f"#page={page.number + 1}", "indexedOn": date.today().isoformat(),
+                                "inspectedOn": observed, "vehicle": {"mileage": readings[0]}})
+    if len(results) != 1:
+        raise ValueError("Attachment does not contain exactly one supported vehicle inspection")
+    return results[0]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inspection", action="store_true")
     parser.add_argument("output", type=Path)
     parser.add_argument("urls", nargs="+")
     paths = parser.parse_args()
     entries = []
     opener = build_opener(NoRedirects())
     for href in dict.fromkeys(paths.urls):
-        if not URL.fullmatch(href) or any(c in unquote(href.rsplit("/", 1)[1]) for c in "/\\"):
+        url_pattern = NIS_INSPECTION_URL if paths.inspection else URL
+        if not url_pattern.fullmatch(href) or any(c in unquote(href.rsplit("/", 1)[1]) for c in "/\\"):
             raise ValueError("Use a supported public auction attachment URL")
         with opener.open(Request(href, headers={"Accept": "application/pdf"}), timeout=15) as response:
             raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES or not raw.startswith(b"%PDF-"):
             raise ValueError("Attachment is not a supported PDF")
-        entries.append(snapshot(raw, href))
+        entries.append(inspection(raw, href) if paths.inspection else snapshot(raw, href))
     with paths.output.open("x", encoding="utf-8") as output:
         json.dump(entries, output, ensure_ascii=False, separators=(",", ":"))
-    print(f"Exported {len(entries)} public registration snapshots")
+    print(f"Exported {len(entries)} public vehicle documents")
 
 
 if __name__ == "__main__":

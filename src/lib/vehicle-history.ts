@@ -22,6 +22,7 @@ export const historyStatusLabels: Record<HistoryStatus, string> = {
 
 export type HistoryIdentifier = { type: "vin" | "plate"; value: string }
 export type HistoryRegistrationPeriod = { from: string; to: string | null; owner: string; ongoing?: true }
+export type HistoryMileage = { km: number; kind: "inspection" | "auction" | "listing" | "archive"; date?: string }
 export type HistoryCheck = {
   title: string
   source: string
@@ -37,8 +38,9 @@ export type HistoryCheck = {
   moreMatches?: true
   fields?: { label: string; value: string }[]
   registrationPeriods?: HistoryRegistrationPeriod[]
+  mileage?: HistoryMileage
   observedOn?: string
-  evidence?: { href: string; label: string; photo?: { src: string; caption: string } }
+  evidence?: { href: string; label: string; photo?: { src: string; caption: string }; photos?: { src: string; caption: string }[] }
 }
 export type HistoryReport = {
   query: HistoryIdentifier
@@ -111,6 +113,45 @@ export type HistoryHighlight = {
   title: string; value: string; note?: string; status: HistoryStatus; section: HistorySection; fromArchive?: true
 }
 
+export const historyMileageLabels = {
+  inspection: "Показание одометра в акте осмотра",
+  auction: "Пробег в извещении о торгах",
+  listing: "Пробег со слов продавца",
+  archive: "Пробег в сохранённой публикации",
+} as const
+
+export function reportVehicleEvidence(report: HistoryReport) {
+  const linkedVin = report.vin ?? report.archiveVinDetails?.vin
+  const plateRows = (report.plateChecks ?? []).filter((check) => !linkedVin || check.archivedVin === linkedVin)
+  const checks = [
+    ...(report.vin ? report.sections.listings : []),
+    ...(report.archiveVinDetails?.checks.filter(({ archiveSection }) => archiveSection === "listings") ?? []),
+    ...plateRows,
+    ...(report.archivePlateDetails?.checks.filter(({ archivedVin, archiveSection }) =>
+      linkedVin && archivedVin === linkedVin && archiveSection === "listings") ?? []),
+  ].filter(({ status, archivedVin }) => status === "found" && (!linkedVin || !archivedVin || archivedVin === linkedVin))
+  const mileageKeys = new Set<string>()
+  const photoKeys = new Set<string>()
+  const mileage = checks.flatMap((check) => {
+    const reading = check.mileage
+    if (!reading || !Number.isSafeInteger(reading.km) || reading.km < 0 || reading.km > 9_999_999) return []
+    const key = [check.evidence?.href ?? check.source, reading.km, reading.date].join("|")
+    if (mileageKeys.has(key)) return []
+    mileageKeys.add(key)
+    return [{ reading, check }]
+  }).sort((a, b) => (b.reading.date ?? "").localeCompare(a.reading.date ?? ""))
+  const photos = checks.flatMap((check) => {
+    const evidence = check.evidence
+    if (!evidence) return []
+    return (evidence.photos ?? (evidence.photo ? [evidence.photo] : [])).flatMap((photo) => {
+      if (photoKeys.has(photo.src)) return []
+      photoKeys.add(photo.src)
+      return [{ ...photo, href: evidence.href, check }]
+    })
+  }).slice(0, 6)
+  return { mileage, photos }
+}
+
 export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
   const assessment = (title: string, section: HistorySection, check?: HistoryCheck, countLabel?: string): HistoryHighlight => {
     const status = check?.status ?? "not_checked"
@@ -140,17 +181,7 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
   const publicationStatus = publications.length ? "found" : sectionStatus(reportSectionChecks(report, "listings")
     .filter(({ status }) => status !== "found"))
   const archive = report.archiveVinDetails?.checks.filter(({ status }) => status === "found") ?? []
-  const mileage = (checks: HistoryCheck[]) => checks.flatMap((check) => {
-    const field = check.fields?.find(({ label, value }) => label.startsWith("Пробег ") && /^[\d\s]+ км$/u.test(value))
-    const amount = field ? Number(field.value.replace(/[^\d]/g, "")) : NaN
-    return Number.isSafeInteger(amount) && amount <= 9_999_999 ? [amount] : []
-  })
-  const publishedMileage = report.vin ? mileage(publications) : []
-  const archivedMileage = mileage(archive)
-  const fromArchive = !publishedMileage.length && archivedMileage.length > 0 ? true : undefined
-  const observations = fromArchive ? archivedMileage : publishedMileage
-  const min = observations.length ? Math.min(...observations) : null
-  const max = observations.length ? Math.max(...observations) : null
+  const { mileage, photos } = reportVehicleEvidence(report)
   const format = (value: number) => value.toLocaleString("ru-RU")
   const leasing = [...report.sections.finance, ...archive].find(({ status, source }) => status === "found" && source === "ВТБ Лизинг")
   const leaseFromArchive = leasing && archive.includes(leasing) ? true : undefined
@@ -160,7 +191,10 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
     risk("Залоги", "finance", primaryOrPublished("finance", historyRiskTitles.pledge), "Действующих залогов"),
     {
       ...risk("Периоды регистрации", "identity", registration),
-      ...(registration?.registrationPeriods?.length ? { value: format(registration.registrationPeriods.length) + " в источнике" } : {}),
+      ...(registration?.registrationPeriods?.length ? {
+        value: format(registration.registrationPeriods.length) + " по данным источника",
+        note: registration.source + (registration.observedOn ? " · " + registration.observedOn.split("-").reverse().join(".") : ""),
+      } : {}),
     },
     {
       title: "Такси", section: "traffic", status: taxiStatus, fromArchive: taxi?.archiveIdentifier ? true : undefined,
@@ -168,9 +202,14 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
       note: taxi ? taxi.source : undefined,
     },
     {
-      title: "Пробег", section: "listings", status: observations.length ? "found" : "not_checked", fromArchive,
-      value: min === null || max === null ? "Нет подтверждённых записей" : (min === max ? format(min) : format(min) + "–" + format(max)) + " км",
-      note: observations.length ? fromArchive ? "Публикации по архивному VIN" : "По открытым публикациям" : undefined,
+      title: "Пробег", section: "listings", status: mileage.length ? "found" : "not_checked",
+      value: mileage.length === 1 ? format(mileage[0].reading.km) + " км"
+        : mileage.length ? "Есть записи о пробеге" : "Нет подтверждённых записей",
+      note: mileage.length === 1 ? historyMileageLabels[mileage[0].reading.kind] : undefined,
+    },
+    {
+      title: "Фотографии", section: "listings", status: photos.length ? "found" : "not_checked",
+      value: photos.length ? "Есть фото из объявлений" : "Фото не найдены",
     },
     risk("Полисы ОСАГО", "insurance", policy),
     risk("Страховые случаи и выплаты", "insurance", primaryOrPublished("insurance", "Страховые случаи и выплаты")),
@@ -201,7 +240,9 @@ export const historyDemo: HistoryReport = {
       { title: historyRiskTitles.score, source: "Учебный пример", status: "not_checked", summary: "Для этого примера проверка ограничений не выполнялась." },
     ],
     insurance: [{ title: "Страхование", source: "Учебный пример", status: "empty", summary: "Условный источник ответил без записей." }],
-    listings: [{ title: "История объявлений", source: "Учебный пример", status: "found", summary: "Одна публикация в архиве.", fields: [{ label: "Публикация", value: "Июнь 2024 · 1 250 000 ₽" }, { label: "Пробег из публикации", value: "82 000 км" }] }],
+    listings: [{ title: "История объявлений", source: "Учебный пример", status: "found", summary: "Одна публикация в архиве.",
+      mileage: { km: 82_000, kind: "archive", date: "2024-06-10" },
+      fields: [{ label: "Публикация", value: "Июнь 2024 · 1 250 000 ₽" }, { label: "Пробег из публикации", value: "82 000 км" }] }],
     finance: [{ title: historyRiskTitles.pledge, source: "Учебный пример", status: "empty", summary: "Условный реестр ответил без записей о залоге." }],
     specs: [{ title: "Характеристики", source: "Учебный пример", status: "found", summary: "Расшифровка условного VIN.", fields: [{ label: "Год", value: "2021" }, { label: "Кузов", value: "Кроссовер" }, { label: "Двигатель", value: "Бензин · 2,0 л" }] }],
   },

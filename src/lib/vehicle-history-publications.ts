@@ -18,25 +18,29 @@ const publicListingSelect = {
   vehicle: { select: { id: true, make: true, model: true, year: true, mileage: true, images: true, vin: true } },
 } as const satisfies Prisma.ListingSelect
 
-function listingCheck(listing: Prisma.ListingGetPayload<{ select: typeof publicListingSelect }>, summary: string, archivedVin?: string): HistoryCheck | null {
+function listingCheck(listing: Prisma.ListingGetPayload<{ select: typeof publicListingSelect }>, query: HistoryIdentifier, summary: string, archivedVin?: string): HistoryCheck | null {
   const { vehicle } = listing
   if (!vehicle) return null
-  const src = parseMarketplaceImages(vehicle.images)?.find((url) => /^\/uploads\/(?:[\w-]+\/)*[\w.-]+\.(?:avif|jpe?g|png|webp)$/i.test(url))
+  const photos = [...new Set(parseMarketplaceImages(vehicle.images)?.filter((url) =>
+    /^\/uploads\/(?:[\w-]+\/)*[\w.-]+\.(?:avif|jpe?g|png|webp)$/i.test(url)) ?? [])].slice(0, 3)
+  const mileage = vehicle.mileage != null && Number.isSafeInteger(vehicle.mileage) && vehicle.mileage >= 0 && vehicle.mileage <= 9_999_999
+    ? vehicle.mileage : undefined
   const vehicleName = `${vehicle.make} ${vehicle.model} · ${vehicle.year}`
   return {
     title: vehicleName,
     vehicleName,
-    source: marketplace, status: "found", summary, archivedVin,
+    source: marketplace, status: "found", summary, archivedVin, searchedBy: query.type,
+    mileage: mileage === undefined ? undefined : { km: mileage, kind: "listing" },
     observedOn: listing.publishedAt?.toISOString().slice(0, 10),
     fields: [
       { label: "Цена в объявлении", value: formatPrice(listing.price) },
-      ...(vehicle.mileage == null ? [] : [{ label: "Пробег со слов продавца", value: formatMileage(vehicle.mileage) }]),
+      ...(mileage == null ? [] : [{ label: "Пробег со слов продавца", value: formatMileage(mileage) }]),
       ...(listing.publishedAt ? [{ label: "Дата публикации", value: formatDate(listing.publishedAt) }] : []),
       ...(archivedVin ? [{ label: "VIN из объявления", value: archivedVin }] : []),
     ],
     evidence: {
       href: `/listings/vehicle/${encodeURIComponent(vehicle.id)}`, label: "Карточка объявления",
-      ...(src ? { photo: { src, caption: "Фото из объявления продавца" } } : {}),
+      ...(photos.length ? { photos: photos.map((src, index) => ({ src, caption: `Фото ${index + 1} из объявления продавца` })) } : {}),
     },
   }
 }
@@ -74,7 +78,7 @@ async function findListingsByPlate(plate: HistoryIdentifier): Promise<HistoryChe
       const text = [listing.description, listing.vehicle?.description].filter(Boolean).join("\n")
       const match = matchPublicVehicle(text, plate, listing.vehicle?.vin)
       if (!match) return []
-      const check = listingCheck(listing, "Продавец указал этот госномер в открытом объявлении.", match.archivedVin)
+      const check = listingCheck(listing, plate, "Продавец указал этот госномер в открытом объявлении.", match.archivedVin)
       return check ? [{ ...check, moreMatches }] : []
     })
     if (checks.length) return checks
@@ -94,6 +98,7 @@ export async function findPlatePublications(plate: HistoryIdentifier): Promise<H
 }
 
 export async function findVehiclePublications(vin: string): Promise<HistoryCheck[]> {
+  const query = { type: "vin", value: vin } as const
   const variants = [vin, vin.toLowerCase()]
   const [listingResult, externalResult] = await Promise.allSettled([
     prisma.listing.findFirst({
@@ -104,11 +109,11 @@ export async function findVehiclePublications(vin: string): Promise<HistoryCheck
         vehicle: { select: { ...publicListingSelect.vehicle.select, description: true } },
       },
     }),
-    findExternalPublications({ type: "vin", value: vin }),
+    findExternalPublications(query),
   ])
   const results: HistoryCheck[] = []
   const listing = listingResult.status === "fulfilled" ? listingResult.value : null
-  const publicListing = listing ? listingCheck(listing, "В карточке автомобиля указан этот VIN.") : null
+  const publicListing = listing ? listingCheck(listing, query, "В карточке автомобиля указан этот VIN.") : null
   if (publicListing) {
     const text = [listing?.description, listing?.vehicle?.description].filter(Boolean).join("\n")
     const plate = matchPublicVehicle(text, { type: "vin", value: vin }, listing?.vehicle?.vin)?.archivedPlate
