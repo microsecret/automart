@@ -5,6 +5,11 @@ import type { HistoryCheck } from "./vehicle-history"
 
 const archiveSource = "Архив опубликованных выписок Госавтоинспекции"
 const maxBytes = 1024 * 1024
+const platforms = [
+  [/^https:\/\/atctrade\.ru\/files\/download\/\d{1,15}\/(?:[a-zA-Z0-9_.-]|%[0-9a-fA-F]{2})+\.pdf$/i, "АТЦ"],
+  [/^https:\/\/nistp\.ru\/files\/\d{1,15}\/\d{1,15}\.pdf$/i, "ЭТП «НИС»"],
+  [/^https:\/\/bankrupt\.centerr\.ru\/(?:login|public)\/attachments\/file\/\d{1,15}\/(?:[a-zA-Z0-9_.-]|%[0-9a-fA-F]{2})+\.pdf$/i, "ЭТП «Центр реализации»"],
+] as const
 
 export function createRegistrationArchive(payload: unknown) {
   if (!Array.isArray(payload) || !payload.length) throw new Error("Missing registration snapshots")
@@ -12,8 +17,7 @@ export function createRegistrationArchive(payload: unknown) {
   for (const row of payload) {
     if (typeof row?.vin !== "string" || !/^[A-HJ-NPR-Z0-9]{17}$/.test(row.vin) ||
       typeof row?.href !== "string" || row.href.length > 512) continue
-    const platform = /^https:\/\/atctrade\.ru\/files\/download\/\d{1,15}\/(?:[a-zA-Z0-9_.-]|%[0-9a-fA-F]{2})+\.pdf$/i.test(row.href) ? "АТЦ"
-      : /^https:\/\/nistp\.ru\/files\/\d{1,15}\/\d{1,15}\.pdf$/i.test(row.href) ? "ЭТП «НИС»" : null
+    const platform = platforms.find(([url]) => url.test(row.href))?.[1]
     if (!platform) continue
     const observedOn = vehicleHistoryIsoDate(row.observedOn)
     if (!observedOn || observedOn > new Date().toISOString().slice(0, 10)) continue

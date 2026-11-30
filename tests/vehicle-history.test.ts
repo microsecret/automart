@@ -49,6 +49,8 @@ test("registration snapshots require exact VIN and expose dates and owner types 
   const nis = createRegistrationArchive([entry, { ...entry, observedOn: "2025-09-01", href: "https://nistp.ru/files/402183/1201098.pdf" }])
   assert.equal(nis(vin)?.source, "Выписка Госавтоинспекции, опубликованная на ЭТП «НИС»")
   assert.equal(nis(vin)?.observedOn, "2025-09-01")
+  const center = createRegistrationArchive([{ ...entry, href: "https://bankrupt.centerr.ru/public/attachments/file/2723448/4.2%20TS.pdf" }])
+  assert.equal(center(vin)?.source, "Выписка Госавтоинспекции, опубликованная на ЭТП «Центр реализации»")
   assert.throws(() => createRegistrationArchive([{ ...entry, href: "https://nistp.ru/files/402183/1201098.pdf?redirect=1" }]))
   const report = await collectVehicleHistory({ type: "vin", value: vin }, { publicRegistration: async (value) => archive(value) })
   assert.equal(report.sections.identity.find((check) => check.observedOn)?.vehicleName, "LADA Vesta · 2021")

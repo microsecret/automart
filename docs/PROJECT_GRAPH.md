@@ -31,7 +31,7 @@ flowchart LR
   History --> Registry["Optional AvtoVinCod by plate and VIN"]
   History --> Taxi["Exact plate and VIN in official regional taxi snapshots"]
   History --> Courts["Search published Moscow court acts"]
-  History --> RegistrationSnapshots["Published registration snapshots from ATC and NIS"]
+  History --> RegistrationSnapshots["Published registration snapshots from ATC, NIS and Center Realizatsii"]
   History --> FollowUp["Initial identifier → one evidenced VIN → up to two separately dated plates"]
   FollowUp --> Report["Findings by category with source and identifier"]
   SEO --> LandingMetadata["Canonical category and service landing metadata"]

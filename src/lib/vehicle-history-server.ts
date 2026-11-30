@@ -283,17 +283,17 @@ async function insuranceHistory(vin: string | null, sources: HistorySources): Pr
   }]
 }
 
-function archivedIdentifier(checks: HistoryCheck[], type: HistoryIdentifier["type"]) {
+function archivedVin(checks: HistoryCheck[]) {
   if (checks.some((check) => check.moreMatches)) return undefined
   const candidates = new Set(checks.flatMap((check) => {
-    const identifier = parseHistoryIdentifier(type === "vin" ? check.archivedVin : check.archivedPlate)
-    return check.status === "found" && identifier?.type === type ? [identifier.value] : []
+    const identifier = parseHistoryIdentifier(check.archivedVin)
+    return check.status === "found" && identifier?.type === "vin" ? [identifier.value] : []
   }))
   return candidates.size === 1 ? [...candidates][0] : undefined
 }
 
 function startArchiveVinChecks(checks: HistoryCheck[], sources: HistorySources, initialPlate?: string) {
-  const vin = archivedIdentifier(checks, "vin")
+  const vin = archivedVin(checks)
   if (!vin) return undefined
   const identifier = { type: "vin", value: vin } as const
   const registry = sources.registry
