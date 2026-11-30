@@ -2,13 +2,14 @@ export const historySections = {
   identity: { title: "Идентификация", hint: "Госномер и VIN", relation: "Госномер" },
   traffic: { title: "ГИБДД, ДТП и такси", hint: "Аварии, ограничения, розыск, перевозки", relation: "VIN" },
   insurance: { title: "Страхование", hint: "Полисы и страховые случаи", relation: "VIN" },
-  listings: { title: "Объявления и торги", hint: "Публичные карточки по VIN", relation: "VIN" },
+  listings: { title: "Объявления и торги", hint: "Публичные карточки по госномеру и VIN", relation: "VIN" },
   finance: { title: "Залоги и лизинг", hint: "Записи реестра уведомлений", relation: "VIN" },
   specs: { title: "Характеристики", hint: "Марка, модель, отзывные кампании", relation: "VIN" },
 } as const
 
 export type HistorySection = keyof typeof historySections
 export const historySectionIds = Object.keys(historySections) as HistorySection[]
+export const historyRiskTitles = { accidents: "Архив ДТП", score: "Ограничения и розыск", pledge: "Реестр залогов" } as const
 
 export type HistoryStatus = "found" | "empty" | "unavailable" | "not_checked" | "out_of_scope"
 export const historyStatusLabels: Record<HistoryStatus, string> = {
@@ -73,6 +74,53 @@ export function reportSectionChecks(report: HistoryReport, section: HistorySecti
     !check.evidence || !links.has(check.evidence.href) || Boolean(check.archivedVin && check.archivedVin !== report.vin))]
 }
 
+export type HistoryHighlight = {
+  title: string; value: string; note?: string; status: HistoryStatus; section: HistorySection; fromArchive?: true
+}
+
+export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
+  const assessment = (title: string, section: HistorySection, check?: HistoryCheck, countLabel?: string): HistoryHighlight => {
+    const status = check?.status ?? "not_checked"
+    const count = check?.fields?.find(({ label }) => label === countLabel)?.value
+    const fallback = status === "empty" ? "Записей в источнике нет" : historyStatusLabels[status]
+    const value = status === "found" && count ? count + (title === "ДТП" ? " в архиве" : " действующих") : fallback
+    return { title, section, status, value, note: check?.source }
+  }
+  const publications = reportSectionChecks(report, "listings").filter((check) => check.status === "found" &&
+    (!check.archivedVin || !report.vin || check.archivedVin === report.vin))
+  const archive = report.archiveVinDetails?.checks.filter(({ status }) => status === "found") ?? []
+  const mileage = (checks: HistoryCheck[]) => checks.flatMap((check) => {
+    const field = check.fields?.find(({ label, value }) => label.startsWith("Пробег ") && /^[\d\s]+ км$/u.test(value))
+    const amount = field ? Number(field.value.replace(/[^\d]/g, "")) : NaN
+    return Number.isSafeInteger(amount) && amount <= 9_999_999 ? [amount] : []
+  })
+  const publishedMileage = report.vin ? mileage(publications) : []
+  const archivedMileage = mileage(archive)
+  const fromArchive = !publishedMileage.length && archivedMileage.length > 0 ? true : undefined
+  const observations = fromArchive ? archivedMileage : publishedMileage
+  const min = observations.length ? Math.min(...observations) : null
+  const max = observations.length ? Math.max(...observations) : null
+  const format = (value: number) => value.toLocaleString("ru-RU")
+  const leasing = [...report.sections.finance, ...archive].find(({ status, source }) => status === "found" && source === "ВТБ Лизинг")
+  const leaseFromArchive = leasing && archive.includes(leasing) ? true : undefined
+  return [
+    assessment("ДТП", "traffic", report.sections.traffic.find(({ title }) => title === historyRiskTitles.accidents), "Записей о ДТП в архиве"),
+    assessment("Ограничения и розыск", "traffic", report.sections.traffic.find(({ title }) => title === historyRiskTitles.score)),
+    assessment("Залоги", "finance", report.sections.finance.find(({ title }) => title === historyRiskTitles.pledge), "Действующих залогов"),
+    {
+      title: "Пробег", section: "listings", status: observations.length ? "found" : "not_checked", fromArchive,
+      value: min === null || max === null ? "Нет подтверждённых записей" : (min === max ? format(min) : format(min) + "–" + format(max)) + " км",
+      note: observations.length ? fromArchive ? "Публикации по архивному VIN" : "По открытым публикациям" : undefined,
+    },
+    assessment("Страховые случаи", "insurance", report.sections.insurance.find(({ title }) => title === "Страховые случаи и выплаты")),
+    {
+      title: "Лизинг", section: "finance", status: leasing ? "found" : "not_checked", fromArchive: leaseFromArchive,
+      value: leasing ? "Найдена публикация" : "Статус договора не проверен",
+      note: leasing ? leaseFromArchive ? "ВТБ Лизинг · по архивному VIN" : leasing.source : undefined,
+    },
+  ]
+}
+
 export const historyDemo: HistoryReport = {
   demo: true,
   query: { type: "plate", value: "А000АА00" },
@@ -81,12 +129,12 @@ export const historyDemo: HistoryReport = {
   sections: {
     identity: [{ title: "Связь госномера и VIN", source: "Учебный пример", status: "found", summary: "Госномер связан с условным VIN." }],
     traffic: [
-      { title: "Архив ДТП", source: "Учебный пример", status: "found", summary: "В архиве есть одна запись.", fields: [{ label: "Событие", value: "Столкновение · 14.05.2022" }] },
-      { title: "Ограничения и розыск", source: "Учебный пример", status: "not_checked", summary: "Для этого примера проверка ограничений не выполнялась." },
+      { title: historyRiskTitles.accidents, source: "Учебный пример", status: "found", summary: "В архиве есть одна запись.", fields: [{ label: "Записей о ДТП в архиве", value: "1" }, { label: "Событие", value: "Столкновение · 14.05.2022" }] },
+      { title: historyRiskTitles.score, source: "Учебный пример", status: "not_checked", summary: "Для этого примера проверка ограничений не выполнялась." },
     ],
     insurance: [{ title: "Страхование", source: "Учебный пример", status: "empty", summary: "Условный источник ответил без записей." }],
-    listings: [{ title: "История объявлений", source: "Учебный пример", status: "found", summary: "Одна публикация в архиве.", fields: [{ label: "Публикация", value: "Июнь 2024 · 1 250 000 ₽" }] }],
-    finance: [{ title: "Реестр залогов", source: "Учебный пример", status: "empty", summary: "Условный реестр ответил без записей о залоге." }],
+    listings: [{ title: "История объявлений", source: "Учебный пример", status: "found", summary: "Одна публикация в архиве.", fields: [{ label: "Публикация", value: "Июнь 2024 · 1 250 000 ₽" }, { label: "Пробег из публикации", value: "82 000 км" }] }],
+    finance: [{ title: historyRiskTitles.pledge, source: "Учебный пример", status: "empty", summary: "Условный реестр ответил без записей о залоге." }],
     specs: [{ title: "Характеристики", source: "Учебный пример", status: "found", summary: "Расшифровка условного VIN.", fields: [{ label: "Год", value: "2021" }, { label: "Кузов", value: "Кроссовер" }, { label: "Двигатель", value: "Бензин · 2,0 л" }] }],
   },
 }

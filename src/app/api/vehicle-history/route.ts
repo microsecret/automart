@@ -6,6 +6,7 @@ import { collectVehicleHistory, configuredHistorySources, vehicleHistorySources 
 import { findPlatePublications, findVehiclePublications } from "@/lib/vehicle-history-publications"
 import { findTaxiRegistry } from "@/lib/vehicle-history-taxi"
 import { searchMoscowCourtActs } from "@/lib/vehicle-history-courts"
+import { searchVtbLeasing } from "@/lib/vehicle-history-vtb"
 
 export const runtime = "nodejs"
 export const maxDuration = 55
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
   if (!query) return reply({ error: "Введите VIN из 17 символов или российский госномер легкового автомобиля." }, 400)
   const publicSources = {
     publications: findVehiclePublications, platePublications: findPlatePublications,
-    taxiRegistry: findTaxiRegistry, courts: searchMoscowCourtActs,
+    taxiRegistry: findTaxiRegistry, courts: searchMoscowCourtActs, leasing: searchVtbLeasing,
   }
   const sources = { ...configuredHistorySources(), ...publicSources }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { historyDemo, parseHistoryIdentifier, reportSectionChecks, sectionStatus } from "../src/lib/vehicle-history.ts"
+import { historyDemo, historyHighlights, parseHistoryIdentifier, reportSectionChecks, sectionStatus } from "../src/lib/vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -17,7 +17,11 @@ import { matchPublicVehicle, plateSearchKeys } from "../src/lib/vehicle-history-
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { createTaxiRegistry } from "../src/lib/vehicle-history-taxi.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { parseMoscowCourtSearch } from "../src/lib/vehicle-history-courts.ts"
+import { parseMoscowCourtSearch, verifyCourtDocument } from "../src/lib/vehicle-history-courts.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseVtbLeasingSearch, vtbLeasingCardMatches } from "../src/lib/vehicle-history-vtb.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseFabrikantSearch, parseRtsSearch } from "../src/lib/vehicle-history-auction-catalogs.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { atcSearchUrl, parseAtcSearch } from "../src/lib/vehicle-history-atc.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -26,6 +30,74 @@ import { parseRadSearch } from "../src/lib/vehicle-history-rad.ts"
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
+
+test("only adjacent labelled identifiers in the full act feed the court lookup", () => {
+  const query = { type: "plate", value: plate } as const
+  const document = { href: "https://mos-gorsud.ru/mgs/cases/docs/content/107a3dde-fad1-4212-a12b-cab3030ef121", snippet: "" }
+  const line = `В акте указан автомобиль (гос.рег.знак ${plate}, идентификационный номер (VIN) ${vin}). Имена в отчёт не попадают.`
+  const check = verifyCourtDocument(document, [line], query)
+  assert.equal(check?.archivedVin, vin)
+  assert.doesNotMatch(JSON.stringify(check), /Имена/)
+  assert.equal(verifyCourtDocument(document, [line], { type: "vin", value: vin })?.archivedPlate, plate)
+  assert.equal(verifyCourtDocument(document, [line], query, false)?.archivedVin, undefined)
+  assert.equal(verifyCourtDocument(document, [`Госномер ${plate}`, `VIN ${vin}`], query)?.archivedVin, undefined)
+  assert.equal(verifyCourtDocument(document, [`Госномер ${plate}. Другой автомобиль VIN ${vin}`], query)?.archivedVin, undefined)
+  assert.equal(verifyCourtDocument(document, [line, line.replace(vin, "1HGCM82633A004353")], query)?.moreMatches, true)
+})
+
+test("court linkage starts the public VIN checks including leasing without a registry account", async () => {
+  const input = { type: "plate", value: plate } as const
+  const steps: string[] = []
+  const report = await collectVehicleHistory(input, {
+    courts: async (query) => query.type === "plate"
+      ? [{ title: "Акт", source: "Суды Москвы", status: "found", summary: "Точная пара", archivedVin: vin }] : [],
+    publications: async (value) => { steps.push("publications:" + value); return [] },
+    leasing: async (value) => { steps.push("leasing:" + value); return [{ title: "Витрина", source: "ВТБ Лизинг", summary: "", status: "found" }] },
+  })
+  assert.equal(report.vin, null)
+  assert.equal(report.archiveVinDetails?.vin, vin)
+  assert.deepEqual(steps, ["publications:" + vin, "leasing:" + vin])
+  assert.equal(historyHighlights(report).find(({ title }) => title === "Лизинг")?.fromArchive, true)
+})
+
+test("VTB leasing requires a VIN inside the lot preview and its public card", () => {
+  const head = "<title>Поиск по сайту</title>"
+  const publication = `<div class='t-search-item'><a href='/market/car-123/'>Автомобиль</a><div class='t-search-item-preview'>VIN <b>${vin}</b></div></div>`
+  assert.deepEqual(parseVtbLeasingSearch(head + publication, vin), { links: ["https://www.vtb-leasing.ru/market/car-123/"], empty: false })
+  assert.deepEqual(parseVtbLeasingSearch(head + publication, "1HGCM82633A004353"), { links: [], empty: false })
+  assert.deepEqual(parseVtbLeasingSearch(head + "Ничего не найдено", vin), { links: [], empty: true })
+  assert.throws(() => parseVtbLeasingSearch("<title>Security check</title>Ничего не найдено", vin))
+  assert.equal(vtbLeasingCardMatches(`<meta name="description" content="Проверенный VIN ${vin}">`, vin), true)
+  assert.equal(vtbLeasingCardMatches(`<meta name="description" content="Проверенный VIN 1HGCM82633A004353. Текст ${vin}">`, vin), false)
+})
+
+test("buyer summary distinguishes missing, empty and positive values", () => {
+  const byTitle = new Map(historyHighlights(historyDemo).map((fact) => [fact.title, fact]))
+  assert.equal(byTitle.get("ДТП")?.value, "1 в архиве")
+  assert.equal(byTitle.get("Залоги")?.status, "empty")
+  assert.equal(byTitle.get("Ограничения и розыск")?.status, "not_checked")
+  assert.equal(byTitle.get("Пробег")?.value.replace(/\s/g, ""), "82000км")
+  const noVin = historyHighlights({ ...historyDemo, vin: null })
+  assert.equal(noVin.find(({ title }) => title === "Пробег")?.status, "not_checked")
+})
+
+test("Fabrikant and RTS use public lots without joining identifiers across cards", () => {
+  const query = { type: "plate", value: plate } as const
+  const head = "<title>Поиск электронных торгов</title>"
+  const href = "https://fabrikant.ru/v2/trades/procedure/view/public-lot-123456"
+  const text = `Автомобиль, гос.рег.знак ${plate}, VIN ${vin}, личные данные скрыты`
+  const result = parseFabrikantSearch(`${head}<a href="${href}">${text}</a>`, query)
+  assert.equal(result[0].archivedVin, vin)
+  assert.equal(result[0].evidence?.href, href)
+  assert.doesNotMatch(JSON.stringify(result), /личные данные/)
+  assert.equal(parseFabrikantSearch(head + "Ничего не найдено", query)[0].status, "empty")
+  assert.equal(parseFabrikantSearch("<title>Проверка</title>Ничего не найдено", query)[0].status, "unavailable")
+  const lot = { lotId: "123456", lotDescription: text }
+  assert.equal(parseRtsSearch({ result: [lot], totalCount: 1 }, query)[0].archivedVin, vin)
+  assert.equal(parseRtsSearch({ result: [lot], totalCount: 2 }, query)[0].moreMatches, true)
+  const split = [{ lotId: "123", lotName: `Госномер ${plate}` }, { lotId: "124", lotName: `VIN ${vin}` }]
+  assert.equal(parseRtsSearch({ result: split, totalCount: 2 }, query)[0].archivedVin, undefined)
+})
 
 test("RAD pairs explicit identifiers inside one public lot and tracks an incomplete response", () => {
   const query = { type: "plate", value: plate } as const

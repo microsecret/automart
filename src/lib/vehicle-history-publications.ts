@@ -7,6 +7,7 @@ import type { HistoryCheck, HistoryIdentifier } from "@/lib/vehicle-history"
 import { findArchivedPublications } from "@/lib/vehicle-history-archive"
 import { searchAtcAuctions } from "@/lib/vehicle-history-atc"
 import { searchMetsAuctions } from "@/lib/vehicle-history-auction-search"
+import { searchFabrikantAuctions, searchRtsAuctions } from "@/lib/vehicle-history-auction-catalogs"
 import { matchPublicVehicle, plateSearchKeys } from "@/lib/vehicle-history-public-identifiers"
 import { searchRadAuctions } from "@/lib/vehicle-history-rad"
 import { findTorgiPublications } from "@/lib/vehicle-history-torgi"
@@ -40,11 +41,11 @@ function listingCheck(listing: Prisma.ListingGetPayload<{ select: typeof publicL
 }
 
 export async function findExternalPublications(query: HistoryIdentifier): Promise<HistoryCheck[]> {
-  const [torgi, mets, atc, rad, archive] = await Promise.all([
+  const [torgi, mets, atc, rad, fabrikant, rts, archive] = await Promise.all([
     findTorgiPublications(query), searchMetsAuctions(query), searchAtcAuctions(query),
-    searchRadAuctions(query), findArchivedPublications(query),
+    searchRadAuctions(query), searchFabrikantAuctions(query), searchRtsAuctions(query), findArchivedPublications(query),
   ])
-  return [...torgi, ...mets, ...atc, ...rad, ...archive]
+  return [...torgi, ...mets, ...atc, ...rad, ...fabrikant, ...rts, ...archive]
 }
 
 async function findListingsByPlate(plate: HistoryIdentifier): Promise<HistoryCheck[]> {

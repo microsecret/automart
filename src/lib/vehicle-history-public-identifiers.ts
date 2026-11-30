@@ -3,7 +3,7 @@ import { parseHistoryIdentifier, type HistoryIdentifier } from "./vehicle-histor
 
 const plates = /(?<![\p{L}\p{N}])[АВЕКМНОРСТУХABEKMHOPCTYX]\s*\d{3}\s*[АВЕКМНОРСТУХABEKMHOPCTYX]\s*[АВЕКМНОРСТУХABEKMHOPCTYX]\s*[/–-]?\s*\d{2,3}(?![\p{L}\p{N}])/giu
 const vins = /(?<![\p{L}\p{N}])[A-HJ-NPR-Z0-9]{17}(?![\p{L}\p{N}])/giu
-const plateLabel = /(?<!\p{L})(?:гос\.?\s*номер|грз|государственный\s+(?:регистрационный\s+)?(?:номер|знак)|г\s*\/\s*н\.?)\s*[:№#-]{0,2}\s*$/iu
+const plateLabel = /(?<!\p{L})(?:гос\.?\s*номер|гос\.?\s*рег\.?\s*знак|грз|государственный\s+(?:регистрационный\s+)?(?:номер|знак)|г\s*[/.]\s*н\.?)\s*[:№#-]{0,2}\s*$/iu
 const vinLabel = /(?<!\p{L})(?:идентификационный\s+номер\s*)?(?:\(\s*(?:vin|вин)\s*\)|vin|вин)\s*[:№#-]?\s*$/iu
 
 export function plateSearchKeys(plate: string): string[] {

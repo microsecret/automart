@@ -11,8 +11,8 @@ import {
 } from "@tabler/icons-react"
 import { ApiClientError, fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import {
-  historyDemo, historySectionIds, historySections, historyStatusLabels, parseHistoryIdentifier, reportSectionChecks, sectionStatus,
-  type HistoryCheck, type HistoryReport, type HistorySection,
+  historyDemo, historyHighlights, historySectionIds, historySections, historyStatusLabels, parseHistoryIdentifier, reportSectionChecks, sectionStatus,
+  type HistoryCheck, type HistoryHighlight, type HistoryReport, type HistorySection,
 } from "@/lib/vehicle-history"
 import styles from "./page.module.css"
 
@@ -34,7 +34,9 @@ function reportName(report: HistoryReport) {
   const vehicle = [...report.sections.identity, ...report.sections.specs]
     .find(({ status, vehicleName }) => status === "found" && vehicleName)
   if (vehicle?.vehicleName) return vehicle.vehicleName
-  const fromListings = new Set(reportSectionChecks(report, "listings").flatMap((check) =>
+  const publications = report.vin ? reportSectionChecks(report, "listings").filter((check) => !check.archivedVin || check.archivedVin === report.vin)
+    : report.archiveVinDetails?.checks ?? []
+  const fromListings = new Set(publications.flatMap((check) =>
     check.status === "found" && check.vehicleName ? [check.vehicleName] : []))
   return fromListings.size === 1 ? `${[...fromListings][0]} (из публикации)` : undefined
 }
@@ -74,6 +76,28 @@ function CheckDetails({ check }: { check: HistoryCheck }) {
   )
 }
 
+function ReportHighlights({ highlights, onOpen, titleId }: {
+  highlights: HistoryHighlight[]; onOpen?: (highlight: HistoryHighlight) => void; titleId: string
+}) {
+  return <section className={styles.highlights} aria-labelledby={titleId}>
+    <h3 id={titleId}>Коротко об автомобиле</h3>
+    <ul>
+      {highlights.map((highlight) => {
+        const content = <>
+          <span className={styles.highlightLabel}>{highlight.title}</span>
+          <strong data-status={highlight.status}>{highlight.value}</strong>
+          {highlight.note && <small>{highlight.note}</small>}
+        </>
+        return <li key={highlight.title}>
+          {onOpen ? <button type="button" className={styles.highlight} onClick={() => onOpen(highlight)}
+            aria-controls={highlight.fromArchive ? "history-archive-vin" : "history-source-details"}>{content}</button>
+            : <div className={styles.highlight}>{content}</div>}
+        </li>
+      })}
+    </ul>
+  </section>
+}
+
 function ReportPrint({ report }: { report: HistoryReport }) {
   return createPortal(
     <article className={styles.printReport} aria-hidden="true">
@@ -86,6 +110,7 @@ function ReportPrint({ report }: { report: HistoryReport }) {
         <p>{reportTime(report)}</p>
       </header>
       {report.demo && <p className={styles.printNote}>Демонстрация с вымышленными данными.</p>}
+      <ReportHighlights highlights={historyHighlights(report)} titleId="history-print-highlights" />
       {report.archiveVinDetails && <section className={styles.printSection}>
         <h2>Сведения по VIN из публикации</h2>
         <p>{report.archiveVinDetails.vin}. Текущая связь с госномером требует сверки с документами.</p>
@@ -120,6 +145,7 @@ export default function HistoryCheckPage() {
   const detailRef = useRef<HTMLElement>(null)
   const sourceListRef = useRef<HTMLElement>(null)
   const overviewRef = useRef<HTMLElement>(null)
+  const archiveVinRef = useRef<HTMLElement>(null)
   const identifierRef = useRef<HTMLInputElement>(null)
   useEffect(() => setCanPrint(typeof window.print === "function"), [])
 
@@ -268,6 +294,12 @@ export default function HistoryCheckPage() {
               : report.vin ? "По VIN" : "По госномеру"}</dd>
           </div>
         </dl>
+        <ReportHighlights highlights={historyHighlights(report)} titleId="history-highlights" onOpen={(highlight) => {
+          if (highlight.fromArchive) {
+            archiveVinRef.current?.focus({ preventScroll: true })
+            archiveVinRef.current?.scrollIntoView({ block: "start" })
+          } else selectSection(highlight.section, true)
+        }} />
       </section>
       <div className={styles.workspace}>
         <aside className={styles.sourceList} ref={sourceListRef} tabIndex={-1}>
@@ -333,7 +365,8 @@ export default function HistoryCheckPage() {
           }}>Проверить VIN {vin}</button>
         ))}</div>
       </section>}
-      {report.archiveVinDetails && <section className={styles.plateResults} aria-labelledby="history-archive-vin-details">
+      {report.archiveVinDetails && <section className={styles.plateResults} ref={archiveVinRef} tabIndex={-1}
+        id="history-archive-vin" aria-labelledby="history-archive-vin-details">
         <h2 id="history-archive-vin-details">Сведения по VIN из публикации</h2>
         <p className={styles.hint}><b>{report.archiveVinDetails.vin}</b> · Связь с текущим госномером требует сверки с документами.</p>
         <div className={styles.checks}>{report.archiveVinDetails.checks.map((check, index) => <CheckDetails check={check} key={`${check.title}-${index}`} />)}</div>

@@ -121,6 +121,42 @@
 .reportPath dd { margin: .2rem 0 0; color: var(--market-ink); font-weight: 700; overflow-wrap: anywhere; }
 .reportPath div + div::before { content: ""; position: absolute; inset: .15rem auto .15rem -.8rem; width: 1px; background: var(--history-line); }
 
+.highlights { margin-top: 1.2rem; min-width: 0; }
+.highlights h3 { margin: 0 0 .4rem; font-size: .98rem; color: var(--market-ink); }
+.highlights ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--market-line);
+  background: var(--market-surface-subtle);
+}
+.highlights li { display: flex; min-width: 0; }
+.highlights li:nth-child(n+4) { border-top: 1px solid var(--market-line); }
+.highlight {
+  display: grid;
+  align-content: start;
+  gap: .18rem;
+  width: 100%;
+  padding: .68rem .75rem;
+  border: 0;
+  background: transparent;
+  color: var(--market-ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.highlight { cursor: pointer; }
+button.highlight:hover .highlightLabel, button.highlight:focus-visible .highlightLabel {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.highlightLabel { font-size: .79rem; font-weight: 650; }
+.highlight strong { font-size: .91rem; line-height: 1.22; }
+.highlight strong[data-status=unavailable] { color: var(--market-warning-text); }
+.highlight strong[data-status=not_checked], .highlight small { color: var(--market-ink-soft); }
+.highlight small { font-size: .73rem; line-height: 1.25; }
+
 .workspace {
   display: grid;
   grid-template-columns: minmax(14rem, 16.5rem) minmax(0, 1fr);
@@ -258,6 +294,9 @@
   .node b, .sourceButton b { font-size: .84rem; }
   .reportPath { display: grid; gap: .65rem; }
   .reportPath div + div::before { display: none; }
+  .highlights ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .highlights li:nth-child(n+3) { border-top: 1px solid var(--market-line); }
+  .highlight { padding: .55rem .65rem; }
 }
 
 @media print {
@@ -283,6 +322,7 @@
   .printHeader { margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid var(--market-line); border-radius: .4rem; }
   .printHeader h1 { font-size: 1.55rem; margin: .35rem 0; }
   .printHeader p { margin: .15rem 0; font-size: .86rem; }
+  .printReport .highlights { margin: 0 0 .85rem; break-inside: avoid; }
   .printSection { margin-bottom: .55rem; }
   .printSection h2 { font-size: 1rem; margin: 0 0 .2rem; break-after: avoid; }
   .printSection .check { break-inside: avoid; margin-bottom: .25rem; padding: .33rem .6rem; gap: .12rem; }

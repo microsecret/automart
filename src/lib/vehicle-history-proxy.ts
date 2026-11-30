@@ -68,20 +68,22 @@ export function configuredHistoryProxy(scope: ProxyScope) {
   return request
 }
 
-async function readHistoryCurl(
+export async function readHistoryCurlBytes(
   url: URL,
   timeout: number,
   proxy: string | null,
-  { token, caPath, maxBytes = 256 * 1024, accept = "application/json", encoding = "utf-8" }: {
-    token?: string; caPath?: string; maxBytes?: number; accept?: "application/json" | "text/html"; encoding?: "utf-8" | "windows-1251"
+  { token, caPath, jsonBody, maxBytes = 256 * 1024, accept = "application/json" }: {
+    token?: string; caPath?: string; jsonBody?: Record<string, string>; maxBytes?: number
+    accept?: "application/json" | "text/html" | "application/octet-stream"
   },
-): Promise<string> {
+): Promise<Buffer> {
   if (token && !/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid source token settings")
   // curl receives URLs and credentials on stdin so they stay out of process arguments.
   const config = [
     `url = ${JSON.stringify(url.href)}`,
     ...(proxy ? [`proxy = ${JSON.stringify(proxy)}`] : []),
     ...(token ? [`header = ${JSON.stringify(`Authorization: Bearer ${token}`)}`] : []),
+    ...(jsonBody ? ['header = "Content-Type: application/json"', `data = ${JSON.stringify(JSON.stringify(jsonBody))}`] : []),
     `header = "Accept: ${accept}"`,
   ].join("\n")
   return new Promise((resolve, reject) => {
@@ -101,7 +103,7 @@ async function readHistoryCurl(
         return reject(new Error("Source request failed"))
       }
       if (statusAt < 0 || status < 200 || status >= 300 || !Number.isFinite(status)) return reject(new Error("Source request failed"))
-      resolve(new TextDecoder(encoding).decode(stdout.subarray(0, statusAt)))
+      resolve(stdout.subarray(0, statusAt))
     })
     child.stdin?.on("error", () => { /* execFile reports process failure. */ })
     child.stdin?.end(config + "\n")
@@ -109,11 +111,11 @@ async function readHistoryCurl(
 }
 
 export async function readHistoryCurlJson(
-  url: URL, timeout: number, proxy: string | null, options: { token?: string; caPath?: string; maxBytes?: number },
+  url: URL, timeout: number, proxy: string | null, options: { token?: string; caPath?: string; maxBytes?: number; jsonBody?: Record<string, string> },
 ): Promise<unknown> {
-  return JSON.parse(await readHistoryCurl(url, timeout, proxy, options))
+  return JSON.parse(new TextDecoder().decode(await readHistoryCurlBytes(url, timeout, proxy, options)))
 }
 
-export function readHistoryCurlHtml(url: URL, timeout: number, proxy: string | null, encoding?: "windows-1251"): Promise<string> {
-  return readHistoryCurl(url, timeout, proxy, { maxBytes: 512 * 1024, accept: "text/html", encoding })
+export async function readHistoryCurlHtml(url: URL, timeout: number, proxy: string | null, encoding?: "windows-1251"): Promise<string> {
+  return new TextDecoder(encoding).decode(await readHistoryCurlBytes(url, timeout, proxy, { maxBytes: 512 * 1024, accept: "text/html" }))
 }
