@@ -259,6 +259,7 @@ button.highlight:hover .highlightLabel, button.highlight:focus-visible .highligh
 .sourceDisclosure ul { list-style: none; padding: 0; margin: 0; }
 .sourceDisclosure li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .15rem .8rem; padding: .45rem 0; border-top: 1px solid var(--market-line); font-size: .85rem; }
 .sourceDisclosure li span:last-child { color: var(--market-muted); }
+.check .archiveProvenance { color: var(--market-ink-soft); font-size: .8rem; overflow-wrap: anywhere; }
 .registration { margin: 1.2rem 0; scroll-margin-top: 6rem; }
 .registration h2 { margin: 0; font-size: 1.28rem; line-height: 1.2; }
 .registration p { margin: .35rem 0 .65rem; color: var(--market-ink-soft); font-size: .84rem; }

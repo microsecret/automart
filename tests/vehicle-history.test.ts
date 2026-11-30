@@ -429,8 +429,12 @@ test("an exact archived plate match is reported without resolving the current VI
   const queries: string[] = []
   const report = await collectVehicleHistory(query, {
     russianRecalls: async (identifier) => { queries.push(identifier); return noRecall(identifier) },
-    registry: async (method) => {
+    registry: async (method, identifier) => {
       queries.push(method)
+      if (method === "accidents") {
+        assert.equal(identifier, vin)
+        return { success: 1, query: { vin }, found: 1, hasAccidents: true }
+      }
       return { success: 0, status: "not_found" }
     },
     publications: async (identifier) => {
@@ -440,9 +444,11 @@ test("an exact archived plate match is reported without resolving the current VI
     platePublications: async (identifier) => parseTorgiPublications({ content: [base, conflict], totalElements: 2 }, identifier),
   })
   assert.equal(report.vin, null)
-  assert.deepEqual(queries, ["gos2vin", vin, vin])
+  assert.deepEqual(queries, ["gos2vin", vin, vin, "accidents", "score", "pledge"])
   assert.equal(report.archiveVinDetails?.vin, vin)
-  assert.deepEqual(report.archiveVinDetails?.checks.map(({ source }) => source), ["Росстандарт", "Архив"])
+  const accident = reportSectionChecks(report, "traffic").find(({ status }) => status === "found")
+  assert.equal(accident?.archiveIdentifier?.value, vin)
+  assert.equal(historyHighlights(report).find(({ title }) => title === "ДТП")?.fromArchive, true)
   assert.equal(report.plateChecks?.length, 1)
   assert.equal(report.plateChecks?.[0].status, "found")
   assert.equal(report.plateChecks?.[0].archivedVin, vin)
@@ -476,6 +482,42 @@ test("conflicting or truncated archival candidates never start VIN checks", asyn
     assert.equal(report.vin, null)
     assert.deepEqual(queried, [])
   }
+})
+
+test("walks initial plate, discovered VIN and another plate exactly once and shows the linked findings", async () => {
+  const older = "В456ОР102"
+  const order: string[] = []
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    platePublications: async (input) => {
+      order.push(input.value)
+      return input.value === plate
+        ? [{ title: "Лот", source: "Торги", status: "found", summary: "Лот с VIN", archivedVin: vin }]
+        : [{ title: "Прежнее объявление", source: "Архив", status: "found", summary: "Совпадение" }]
+    },
+    publications: async (value) => {
+      order.push(value)
+      return [
+        { title: "Первая публикация", source: "Архив", status: "found", summary: "Совпадение", archivedPlate: plate },
+        { title: "Другая публикация", source: "Архив", status: "found", summary: "Совпадение", archivedPlate: older },
+      ]
+    },
+  })
+  assert.deepEqual(order, [plate, vin, older])
+  assert.equal(report.vin, null)
+  assert.equal(report.archivePlateDetails?.plate, older)
+  assert.equal(reportSectionChecks(report, "listings").find((check) => check.title === "Прежнее объявление")?.archiveIdentifier?.value, older)
+})
+
+test("regional snapshots recognize a Bashkortostan plate without confusing issuing regions", () => {
+  const query = { type: "plate", value: "В456ОР102" } as const
+  const find = createTaxiRegistry({ region: "bashkiria", snapshotOn: "2024-05-14",
+    records: [{ number: "102_12345", plate: query.value, vin, addedOn: "2024-05-14", vehicleName: "Lada Vesta · 2021" }],
+  }, "bashkiria")
+  assert.equal(find(query)[0].archivedVin, vin)
+  assert.equal(find(query)[0].vehicleName, "Lada Vesta · 2021")
+  assert.equal(find({ type: "vin", value: vin })[0].archivedPlate, query.value)
+  assert.equal(find({ type: "plate", value: "А123ВС102" })[0].status, "empty")
+  assert.equal(find({ type: "plate", value: "А123ВС48" })[0].status, "out_of_scope")
 })
 
 test("queries the public archive by exact plate and VIN without exposing raw listing fields", () => {

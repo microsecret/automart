@@ -25,13 +25,14 @@ flowchart LR
   Next --> SourceHealth["Admin source health: freshness, run status, duration, issue streaks, quality holds"]
   Next --> AdminAudit["Append-only admin decision log"]
   Next --> History["Authenticated vehicle history API"]
-  History --> Vpic["NHTSA vPIC by VIN"]
-  Vpic --> NhtsaRecalls["NHTSA model recalls"]
-  Vpic --> NhtsaRatings["NHTSA NCAP ratings"]
   History --> Gost["Rosstandart recalls by VIN"]
   History --> PublishedVehicles["Public LeWheel listings and auctions by VIN"]
   History --> PublicTorgi["Public Torgi publications by exact VIN or historic plate"]
   History --> Registry["Optional AvtoVinCod by plate and VIN"]
+  History --> Taxi["Exact plate and VIN in official regional taxi snapshots"]
+  History --> Courts["Search published Moscow court acts"]
+  History --> FollowUp["Initial identifier → one evidenced VIN → one distinct evidenced plate"]
+  FollowUp --> Report["Findings by category with source and identifier"]
   SEO --> LandingMetadata["Canonical category and service landing metadata"]
 ```
 
@@ -94,7 +95,7 @@ listing delivery and temporary moderation notices remain separate. Mock audit:
 | Admin decision audit | `src/components/admin/AdminAuditLog.tsx` | `src/app/api/admin/audit/route.ts`, `src/lib/admin-audit.ts`, mutating admin routes |
 | Auction source health | `src/app/api/admin/auctions/stats/route.ts` | `auction-crawl-policy.ts`, admin sources tab |
 | Shared site navigation | `src/lib/navigation-registry.ts` | header, footer, app shell, dashboard and Telegram shell |
-| Vehicle history | `src/app/services/history-check/page.tsx` | Home shortcut and `startapp=history` open the same responsive page in the Telegram shell. `POST /api/vehicle-history` returns a private, uncached Russian report. Six online auctions and the archives, LeWheel listings, the Lipetsk taxi snapshot and Moscow court search run alongside configured identity resolution. Court mentions may be verified in bounded DOCX documents. An unambiguous archival identifier triggers related checks, including Rosstandart and VTB Leasing for VIN. The buyer summary, interactive graph and PDF share the report. |
+| Vehicle history | `src/app/services/history-check/page.tsx` | Home shortcut and `startapp=history` open the same responsive page in the Telegram shell. `POST /api/vehicle-history` returns a private, uncached Russian report. Online auction searches, archives, LeWheel listings, regional taxi snapshots and Moscow court search run alongside configured identity resolution. An unambiguous archival VIN triggers VIN routes, and any distinct evidenced plate triggers a final plate pass. The categorized summary, interactive graph and PDF show matching findings with source and archival scope. |
 | Vehicle-history source audit | `docs/VEHICLE_HISTORY_SOURCES.md` | Official national registries, public datasets and MCP source provenance, direct and proxy verification, publication and photo eligibility. |
 | Illustrated footer and complete parts menu | `src/components/layout/AppFooter.tsx` | `refresh.css` owns fixed art/text/action grid, deep teal footer and full-width mobile buttons. All 16 parts menu units and category-header mappings now have artwork. Prompts: `docs/PARTS_FOOTER_ARTWORK_2026-10-28.md`; isolated render/interaction matrix: `scripts/verify-parts-footer.mjs`. |
 | Shared 3D component artwork | `src/components/ui/ServiceArtwork.tsx` | `public/images/ui/titanium-v1/`, home quick actions, service pages, garage, partner workspace and Telegram shortcuts |

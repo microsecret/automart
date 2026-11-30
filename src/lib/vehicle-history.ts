@@ -31,6 +31,9 @@ export type HistoryCheck = {
   archivedVin?: string
   archivedPlate?: string
   searchedBy?: HistoryIdentifier["type"]
+  category?: "taxi"
+  archiveSection?: HistorySection
+  archiveIdentifier?: HistoryIdentifier
   moreMatches?: true
   fields?: { label: string; value: string }[]
   registrationPeriods?: HistoryRegistrationPeriod[]
@@ -69,12 +72,24 @@ export function sectionStatus(checks: HistoryCheck[]): HistoryStatus {
 }
 
 export function reportSectionChecks(report: HistoryReport, section: HistorySection): HistoryCheck[] {
-  if (section !== "listings" || !report.plateChecks?.length) return report.sections[section]
-  if (!report.vin) return report.plateChecks
-  const primary = report.sections.listings
+  const primary = section === "listings" && report.plateChecks?.length && !report.vin
+    ? report.plateChecks : report.sections[section]
   const links = new Set(primary.flatMap((check) => check.evidence ? [check.evidence.href] : []))
-  return [...primary, ...report.plateChecks.filter((check) =>
-    !check.evidence || !links.has(check.evidence.href) || Boolean(check.archivedVin && check.archivedVin !== report.vin))]
+  const initialPlate = section === "listings" && report.vin ? (report.plateChecks ?? []).filter((check) =>
+    !check.evidence || !links.has(check.evidence.href) || Boolean(check.archivedVin && check.archivedVin !== report.vin)) : []
+  const recordKey = (check: HistoryCheck) => check.evidence
+    ? section === "listings" ? check.evidence.href : [check.source, check.title, check.evidence.href].join("\n") : undefined
+  const seen = new Set([...primary, ...initialPlate].map(recordKey))
+  const additional = [...(report.archiveVinDetails?.checks ?? []), ...(report.archivePlateDetails?.checks ?? [])]
+    .filter((check) => {
+      if (check.status !== "found" || check.archiveSection !== section || !check.archiveIdentifier) return false
+      const key = recordKey(check)
+      if (!key) return true
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  return [...primary, ...initialPlate, ...additional]
 }
 
 export type HistoryHighlight = {
@@ -91,6 +106,24 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
   }
   const publications = reportSectionChecks(report, "listings").filter((check) => check.status === "found" &&
     (!check.archivedVin || !report.vin || check.archivedVin === report.vin))
+  const primaryOrPublished = (section: HistorySection, title: string) => {
+    const checks = reportSectionChecks(report, section).filter((check) => check.title === title)
+    return checks.find(({ status }) => status === "found") ?? checks[0]
+  }
+  const risk = (title: string, section: HistorySection, check?: HistoryCheck, countLabel?: string): HistoryHighlight => {
+    const entry = assessment(title, section, check, countLabel)
+    return check?.archiveIdentifier ? { ...entry, fromArchive: true, note: check.source + " · по найденному VIN" } : entry
+  }
+  const registration = primaryOrPublished("identity", "Периоды регистрации")
+  const traffic = reportSectionChecks(report, "traffic")
+  const taxiChecks = traffic.filter((check) => check.category === "taxi" && (!report.vin ||
+    check.status !== "found" || check.searchedBy === "vin" || check.archivedVin === report.vin))
+  const taxi = taxiChecks.find(({ status }) => status === "found")
+  const taxiStatus = sectionStatus(taxiChecks.filter(({ status }) => status !== "out_of_scope"))
+  const policyChecks = reportSectionChecks(report, "insurance").filter(({ title }) => title !== "Страховые случаи и выплаты")
+  const policy = policyChecks.find(({ status }) => status === "found") ?? policyChecks[0]
+  const publicationStatus = publications.length ? "found" : sectionStatus(reportSectionChecks(report, "listings")
+    .filter(({ status }) => status !== "found"))
   const archive = report.archiveVinDetails?.checks.filter(({ status }) => status === "found") ?? []
   const mileage = (checks: HistoryCheck[]) => checks.flatMap((check) => {
     const field = check.fields?.find(({ label, value }) => label.startsWith("Пробег ") && /^[\d\s]+ км$/u.test(value))
@@ -107,15 +140,29 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
   const leasing = [...report.sections.finance, ...archive].find(({ status, source }) => status === "found" && source === "ВТБ Лизинг")
   const leaseFromArchive = leasing && archive.includes(leasing) ? true : undefined
   return [
-    assessment("ДТП", "traffic", report.sections.traffic.find(({ title }) => title === historyRiskTitles.accidents), "Записей о ДТП в архиве"),
-    assessment("Ограничения и розыск", "traffic", report.sections.traffic.find(({ title }) => title === historyRiskTitles.score)),
-    assessment("Залоги", "finance", report.sections.finance.find(({ title }) => title === historyRiskTitles.pledge), "Действующих залогов"),
+    risk("ДТП", "traffic", primaryOrPublished("traffic", historyRiskTitles.accidents), "Записей о ДТП в архиве"),
+    risk("Ограничения и розыск", "traffic", primaryOrPublished("traffic", historyRiskTitles.score)),
+    risk("Залоги", "finance", primaryOrPublished("finance", historyRiskTitles.pledge), "Действующих залогов"),
+    {
+      ...risk("Периоды регистрации", "identity", registration),
+      ...(registration?.registrationPeriods?.length ? { value: format(registration.registrationPeriods.length) + " в источнике" } : {}),
+    },
+    {
+      title: "Такси", section: "traffic", status: taxiStatus, fromArchive: taxi?.archiveIdentifier ? true : undefined,
+      value: taxi ? "Есть запись в реестре" : taxiStatus === "empty" ? "Нет совпадений в выгрузках" : historyStatusLabels[taxiStatus],
+      note: taxi ? taxi.source : undefined,
+    },
     {
       title: "Пробег", section: "listings", status: observations.length ? "found" : "not_checked", fromArchive,
       value: min === null || max === null ? "Нет подтверждённых записей" : (min === max ? format(min) : format(min) + "–" + format(max)) + " км",
       note: observations.length ? fromArchive ? "Публикации по архивному VIN" : "По открытым публикациям" : undefined,
     },
-    assessment("Страхование", "insurance", report.sections.insurance.find(({ title }) => title !== "Страховые случаи и выплаты")),
+    risk("Полисы ОСАГО", "insurance", policy),
+    risk("Страховые случаи и выплаты", "insurance", primaryOrPublished("insurance", "Страховые случаи и выплаты")),
+    {
+      title: "История объявлений и торгов", section: "listings", status: publicationStatus,
+      value: publications.length ? "Есть совпавшие публикации" : historyStatusLabels[publicationStatus],
+    },
     {
       title: "Лизинг", section: "finance", status: leasing ? "found" : "not_checked", fromArchive: leaseFromArchive,
       value: leasing ? "Найдена публикация" : "Статус договора не проверен",
