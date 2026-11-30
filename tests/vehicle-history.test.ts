@@ -23,6 +23,8 @@ import { parseVtbLeasingSearch, vtbLeasingCardMatches } from "../src/lib/vehicle
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseFabrikantSearch, parseRtsSearch } from "../src/lib/vehicle-history-auction-catalogs.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseRshbListings } from "../src/lib/vehicle-history-rshb.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { atcSearchUrl, parseAtcSearch } from "../src/lib/vehicle-history-atc.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseRadSearch } from "../src/lib/vehicle-history-rad.ts"
@@ -52,7 +54,7 @@ test("court linkage starts the public VIN checks including leasing without a reg
     courts: async (query) => query.type === "plate"
       ? [{ title: "Акт", source: "Суды Москвы", status: "found", summary: "Точная пара", archivedVin: vin }] : [],
     publications: async (value) => { steps.push("publications:" + value); return [] },
-    leasing: async (value) => { steps.push("leasing:" + value); return [{ title: "Витрина", source: "ВТБ Лизинг", summary: "", status: "found" }] },
+    publicFinance: async (value) => { steps.push("leasing:" + value); return [{ title: "Витрина", source: "ВТБ Лизинг", summary: "", status: "found" }] },
   })
   assert.equal(report.vin, null)
   assert.equal(report.archiveVinDetails?.vin, vin)
@@ -69,6 +71,18 @@ test("VTB leasing requires a VIN inside the lot preview and its public card", ()
   assert.throws(() => parseVtbLeasingSearch("<title>Security check</title>Ничего не найдено", vin))
   assert.equal(vtbLeasingCardMatches(`<meta name="description" content="Проверенный VIN ${vin}">`, vin), true)
   assert.equal(vtbLeasingCardMatches(`<meta name="description" content="Проверенный VIN 1HGCM82633A004353. Текст ${vin}">`, vin), false)
+})
+
+test("a bank listing confirms only a dated VIN match and leaves borrower fields out", () => {
+  const data = [{ code: "00023", description: "Автомобиль VIN " + vin, publishDate: "2026-06-04T12:00:00Z", price: 100_000,
+    ownerInn: "sample-owner", address: "sample-address", isCourtBail: true }]
+  const [check] = parseRshbListings({ success: true, page: { totalElements: 1 }, data }, vin)
+  assert.equal(check.status, "found")
+  assert.equal(check.fields?.find(({ label }) => label === "Опубликовано")?.value, "04.06.2026")
+  assert.doesNotMatch(JSON.stringify(check), /sample-owner|sample-address|isCourtBail/)
+  assert.equal(parseRshbListings({ success: true, page: { totalElements: 1 }, data }, "1HGCM82633A004353")[0].status, "not_checked")
+  assert.equal(parseRshbListings({ success: true, page: { totalElements: 0 }, data: [] }, vin)[0].status, "empty")
+  assert.equal(parseRshbListings({ success: true, page: { totalElements: 0 }, content: [] }, vin)[0].status, "unavailable")
 })
 
 test("buyer summary distinguishes missing, empty and positive values", () => {
