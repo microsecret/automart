@@ -11,6 +11,7 @@ import { findTypeApprovals, typeApprovalSource, typeApprovalTitle } from "./vehi
 
 const PROVIDER = "AvtoVinCod"
 const pledgeEvidence = { href: "https://www.reestr-zalogov.ru/state/index", label: "Проверить VIN в реестре ФНП" }
+const stateHistoryEvidence = { href: "https://www.gosuslugi.ru/600308/1/form", label: "Проверка автомобиля на Госуслугах" }
 type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score" | "vin" | "osago-history"
 type JsonRecord = Record<string, unknown>
 type HistorySources = {
@@ -75,6 +76,13 @@ function unavailable(title: string, source: string, summary = "Источник 
 
 function unchecked(title: string, summary: string, source = "Источник не подключён"): HistoryCheck {
   return { title, source, status: "not_checked", summary }
+}
+
+function uncheckedStateHistory(title: string, summary: string): HistoryCheck {
+  return {
+    ...unchecked(title, summary + " На Госуслугах можно проверить по VIN или по госномеру и СТС.", "МВД · Госуслуги"),
+    evidence: stateHistoryEvidence,
+  }
 }
 
 const RU_RECALLS = "Отзывные кампании по VIN в России"
@@ -245,8 +253,7 @@ async function financePublications(vin: string | null, source: HistorySources["p
 async function registrationHistory(vin: string | null, sources: HistorySources, missingVin: string): Promise<HistoryCheck> {
   const title = "Периоды регистрации"
   if (!vin || !sources.registry || !sources.registrationEnabled) {
-    return unchecked(title, vin ? sources.registryPaused ? "Дневной лимит источника исчерпан." : "Автоматическая история регистрации пока недоступна." : missingVin,
-      "История регистрации")
+    return uncheckedStateHistory(title, vin ? sources.registryPaused ? "Дневной лимит источника исчерпан." : "Автоматическая история регистрации пока недоступна." : missingVin)
   }
   try {
     return parseVehicleRegistration(await sources.registry("vin", vin), vin)
@@ -398,8 +405,8 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     : archiveRun?.then((run) => run?.nextPlates)
   const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt, archiveVinDetails, archivePlateDetails, finance, registration, policies, snapshot] = await Promise.all([
     technicalChecks(vin, sources),
-    vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, registry ? noVin : missingRegistry),
-    vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, registry ? noVin : missingRegistry),
+    vin && registry ? checkRegistry("accidents", vin, registry) : uncheckedStateHistory(registryTitles.accidents, registry ? noVin : missingRegistry),
+    vin && registry ? checkRegistry("score", vin, registry) : uncheckedStateHistory(registryTitles.score, registry ? noVin : missingRegistry),
     vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, registry ? noVin : missingRegistry, "Реестр уведомлений ФНП"),
     publicationsByVin,
     plateChecks,

@@ -9,6 +9,8 @@ import { createRegistryProxyPool, parseRegistryProxies, readHistoryCurlJson, reg
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseTypeApprovals } from "../src/lib/vehicle-history-otts.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseRuTradePublicationDate, parseRuTradeSearch } from "../src/lib/vehicle-history-ru-trade.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseTorgiPublications } from "../src/lib/vehicle-history-torgi.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { createVehicleArchive } from "../src/lib/vehicle-history-archive.ts"
@@ -39,6 +41,32 @@ const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
 
+test("Ru-Trade24 finds exact pairs within a lot and detects incomplete results", () => {
+  const lookup = { type: "plate", value: plate } as const
+  const lookupVin = { type: "vin", value: vin } as const
+  const page = (key: string, body: string, paging = "") =>
+    `<h1>Результат поиска</h1><input name="searchbox" value="${key}"><div id="taball">${body}<div class="paging">${paging}</div></div>`
+  const lot = (id: number, description: string) =>
+    `<div data-target="#desc${id}">Лот № ${id}</div><div id="desc${id}" class="collapse apparent">${description}</div>`
+  const trade = (lots: string) =>
+    `<div class="row trade-card"><a href="/bidding/AnounsmentDetails/123">Извещение</a>${lots}</div>`
+  const pair = trade(lot(11, `регистрационный знак ${plate}. VIN ${vin}`) + lot(12, "VIN WAUZZZ8T3DA062733"))
+  const active = '<a class="paging__link paging__link--active">1</a>'
+  const [match] = parseRuTradeSearch(page(plate, pair, active), lookup, plate)
+  assert.equal(match.archivedVin, vin)
+  assert.equal(match.moreMatches, undefined)
+  assert.equal(match.evidence?.href, "https://ru-trade24.ru/bidding/AnounsmentDetails/123")
+  assert.equal(parseRuTradeSearch(page(vin, pair, active), lookupVin, vin)[0].archivedPlate, plate)
+  const splitPair = trade(lot(11, `госномер ${plate}`) + lot(12, `VIN ${vin}`))
+  assert.equal(parseRuTradeSearch(page(plate, splitPair, active), lookup, plate)[0].archivedVin, undefined)
+  assert.equal(parseRuTradeSearch(page(plate, pair, active + '<a class="paging__link">2</a>'), lookup, plate)[0].moreMatches, true)
+  assert.equal(parseRuTradeSearch(page(plate, "", ""), lookup, plate)[0].status, "empty")
+  assert.equal(parseRuTradeSearch(page(plate, "Попробуйте позже"), lookup, plate)[0].status, "unavailable")
+  assert.equal(parseRuTradeSearch(page("Другой запрос", pair), lookup, plate)[0].status, "unavailable")
+  assert.equal(parseRuTradePublicationDate('<label for="MsgPublishDateEfr">Размещено</label><div>25.11.2026</div>'), "2026-11-25")
+  assert.equal(parseRuTradePublicationDate('<label for="MsgPublishDateEfr">Размещено</label><div>31.02.2026</div>'), undefined)
+})
+
 test("external history requests require an explicitly configured proxy", async () => {
   const keys = ["VEHICLE_HISTORY_REGISTRY_PROXIES", "VEHICLE_HISTORY_REGISTRY_PROXY"]
   const saved = keys.map((key) => process.env[key])
@@ -52,6 +80,15 @@ test("external history requests require an explicitly configured proxy", async (
       if (saved[index] !== undefined) process.env[key] = saved[index]
     })
   }
+})
+
+test("missing registry data links to the official check without creating a clean result", async () => {
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {})
+  const official = [...report.sections.identity, ...report.sections.traffic]
+    .filter((check) => check.source === "МВД · Госуслуги")
+  assert.equal(official.length, 3)
+  assert.ok(official.every((check) => check.status === "not_checked" &&
+    check.evidence?.href === "https://www.gosuslugi.ru/600308/1/form"))
 })
 
 test("type approvals match factory masks without treating them as a vehicle identity", () => {

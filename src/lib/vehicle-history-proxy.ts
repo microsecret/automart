@@ -52,7 +52,7 @@ export function createRegistryProxyPool(routes: string[], now = Date.now) {
     throw new RegistryConnectionError("Registry proxy unavailable")
   }
 }
-type ProxyScope = "registry" | "torgi" | "mets" | "atc" | "moscow-courts" | "rad" | "fabrikant" | "rts" | "rshb" | "vtb" | "rosstandart" | "otts"
+type ProxyScope = "registry" | "torgi" | "mets" | "atc" | "moscow-courts" | "rad" | "fabrikant" | "rts" | "rshb" | "vtb" | "rosstandart" | "otts" | "ru-trade"
 const pools = new Map<ProxyScope, { key: string; request: ReturnType<typeof createRegistryProxyPool> | null }>()
 
 function configuredHistoryProxy(scope: ProxyScope) {
