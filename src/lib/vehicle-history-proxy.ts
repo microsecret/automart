@@ -72,7 +72,9 @@ async function readHistoryCurl(
   url: URL,
   timeout: number,
   proxy: string | null,
-  { token, caPath, maxBytes = 256 * 1024, accept = "application/json" }: { token?: string; caPath?: string; maxBytes?: number; accept?: "application/json" | "text/html" },
+  { token, caPath, maxBytes = 256 * 1024, accept = "application/json", encoding = "utf-8" }: {
+    token?: string; caPath?: string; maxBytes?: number; accept?: "application/json" | "text/html"; encoding?: "utf-8" | "windows-1251"
+  },
 ): Promise<string> {
   if (token && !/^[\x21-\x7e]+$/.test(token)) throw new Error("Invalid source token settings")
   // curl receives URLs and credentials on stdin so they stay out of process arguments.
@@ -89,9 +91,9 @@ async function readHistoryCurl(
       "--connect-timeout", String(Math.min(4, timeout / 1000)),
       ...(caPath ? ["--cacert", caPath] : []),
       "--write-out", "\n%{http_code} %{http_connect} %{time_appconnect}",
-    ], { maxBuffer: maxBytes, timeout: timeout + 1_000, windowsHide: true }, (error, stdout) => {
-      const statusAt = stdout.lastIndexOf("\n")
-      const [status, connect, tlsSeconds] = stdout.slice(statusAt + 1).split(" ").map(Number)
+    ], { encoding: "buffer", maxBuffer: maxBytes, timeout: timeout + 1_000, windowsHide: true }, (error, stdout) => {
+      const statusAt = stdout.lastIndexOf(10)
+      const [status, connect, tlsSeconds] = stdout.toString("ascii", statusAt + 1).split(" ").map(Number)
       if (error) {
         if (statusAt >= 0 && Number.isFinite(tlsSeconds) && registryConnectionFailed(Number(error.code), status, connect, tlsSeconds)) {
           return reject(new RegistryConnectionError("Source connection failed"))
@@ -99,7 +101,7 @@ async function readHistoryCurl(
         return reject(new Error("Source request failed"))
       }
       if (statusAt < 0 || status < 200 || status >= 300 || !Number.isFinite(status)) return reject(new Error("Source request failed"))
-      resolve(stdout.slice(0, statusAt))
+      resolve(new TextDecoder(encoding).decode(stdout.subarray(0, statusAt)))
     })
     child.stdin?.on("error", () => { /* execFile reports process failure. */ })
     child.stdin?.end(config + "\n")
@@ -112,6 +114,6 @@ export async function readHistoryCurlJson(
   return JSON.parse(await readHistoryCurl(url, timeout, proxy, options))
 }
 
-export function readHistoryCurlHtml(url: URL, timeout: number, proxy: string | null): Promise<string> {
-  return readHistoryCurl(url, timeout, proxy, { maxBytes: 512 * 1024, accept: "text/html" })
+export function readHistoryCurlHtml(url: URL, timeout: number, proxy: string | null, encoding?: "windows-1251"): Promise<string> {
+  return readHistoryCurl(url, timeout, proxy, { maxBytes: 512 * 1024, accept: "text/html", encoding })
 }

@@ -124,12 +124,14 @@ async function resolvePlate(plate: string, registry: NonNullable<HistorySources[
   const title = "Связь госномера и VIN"
   try {
     const data = record(await registry("gos2vin", plate))
+    if (data.testMode === true) return { vin: null, check: unchecked(title, "Поставщик вернул демонстрационный ответ.", PROVIDER) }
     if (data.success === 0 && data.status === "not_found") {
       return { vin: null, check: { title, source: PROVIDER, status: "empty", summary: "Источник не нашёл VIN по этому номеру. Введите VIN из документов." } as HistoryCheck }
     }
     const plateMatch = parseHistoryIdentifier(data.licensePlate)
     const vinMatch = parseHistoryIdentifier(data.vin)
-    if (data.success === 1 && plateMatch?.type === "plate" && plateMatch.value === plate && vinMatch?.type === "vin") {
+    if (data.success === 1 && plateMatch?.type === "plate" && plateMatch.value === plate && vinMatch?.type === "vin" &&
+      /[A-Z]/.test(vinMatch.value) && /\d/.test(vinMatch.value)) {
       const brand = shortText(data.brand)
       const model = shortText(data.model)
       const year = shortText(data.year)
@@ -215,6 +217,14 @@ async function courtChecks(query: HistoryIdentifier, courts: HistorySources["cou
   }
 }
 
+async function checkTaxi(query: HistoryIdentifier, source: HistorySources["taxiRegistry"]): Promise<HistoryCheck[]> {
+  try {
+    return source ? await source(query) : []
+  } catch {
+    return [unavailable("История такси", "Региональный реестр легковых такси")]
+  }
+}
+
 function archivedIdentifier(checks: HistoryCheck[], type: HistoryIdentifier["type"]) {
   if (checks.some((check) => check.moreMatches)) return undefined
   const candidates = new Set(checks.flatMap((check) => {
@@ -227,10 +237,12 @@ function archivedIdentifier(checks: HistoryCheck[], type: HistoryIdentifier["typ
 async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySources): Promise<HistoryReport["archiveVinDetails"]> {
   const vin = archivedIdentifier(checks, "vin")
   if (!vin) return undefined
-  const [specs, publications, court] = await Promise.all([
-    technicalChecks(vin, sources), publicationChecks(vin, sources.publications), courtChecks({ type: "vin", value: vin }, sources.courts),
+  const identifier = { type: "vin", value: vin } as const
+  const [specs, publications, court, taxi] = await Promise.all([
+    technicalChecks(vin, sources), publicationChecks(vin, sources.publications), courtChecks(identifier, sources.courts),
+    checkTaxi(identifier, sources.taxiRegistry),
   ])
-  return { vin, checks: [...specs, ...publications, ...court] }
+  return { vin, checks: [...specs, ...publications, ...court, ...taxi] }
 }
 
 async function searchPlatePublications(plate: HistoryIdentifier, getPublications: HistorySources["platePublications"]) {
@@ -245,10 +257,11 @@ async function getArchivePlateDetails(checks: HistoryCheck[], vin: string, sourc
   const plate = archivedIdentifier(checks, "plate")
   if (!plate) return undefined
   const identifier = { type: "plate", value: plate } as const
-  const [publications, courts] = await Promise.all([
+  const [publications, courts, taxi] = await Promise.all([
     searchPlatePublications(identifier, sources.platePublications), courtChecks(identifier, sources.courts),
+    checkTaxi(identifier, sources.taxiRegistry),
   ])
-  return { plate, checks: [...publications.filter((check) => !check.archivedVin || check.archivedVin === vin), ...courts] }
+  return { plate, checks: [...publications, ...courts, ...taxi].filter((check) => !check.archivedVin || check.archivedVin === vin) }
 }
 
 export async function collectVehicleHistory(query: HistoryIdentifier, sources: HistorySources): Promise<HistoryReport> {
@@ -256,9 +269,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   const plateChecks = query.type === "plate" && platePublications
     ? Promise.resolve().then(() => searchPlatePublications(query, platePublications))
     : undefined
-  const taxiChecks = (identifier: HistoryIdentifier) => Promise.resolve().then(() => taxiRegistry?.(identifier) ?? [])
-    .catch(() => [unavailable("История такси", "Региональный реестр легковых такси")])
-  const taxiByInput = taxiChecks(query)
+  const taxiByInput = checkTaxi(query, taxiRegistry)
   const courtsByInput = courtChecks(query, sources.courts)
   const missingRegistry = sources.registryPaused
     ? "Дневной лимит этого источника исчерпан."
@@ -296,7 +307,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     publicationsByVin,
     plateChecks,
     taxiByInput,
-    query.type === "plate" && vin ? taxiChecks({ type: "vin", value: vin }) : undefined,
+    query.type === "plate" && vin ? checkTaxi({ type: "vin", value: vin }, taxiRegistry) : undefined,
     courtsByInput,
     query.type === "plate" && vin ? courtChecks({ type: "vin", value: vin }, sources.courts) : [],
     vinFollowUp,

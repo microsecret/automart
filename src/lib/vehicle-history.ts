@@ -51,7 +51,8 @@ export function parseHistoryIdentifier(input: unknown): HistoryIdentifier | null
   if (typeof input !== "string" || input.length > 64) return null
   const value = input.trim().toUpperCase().replace(/\s/g, "")
   if (/^[A-HJ-NPR-Z0-9]{17}$/.test(value)) return { type: "vin", value }
-  const plate = value.replace(/[ABEKMHOPCTYX]/g, (letter) => plateLetters[latinLetters.indexOf(letter)])
+  const plate = value.replace(/([А-ЯA-Z])[/–-](?=\d{2,3}$)/u, "$1")
+    .replace(/[ABEKMHOPCTYX]/g, (letter) => plateLetters[latinLetters.indexOf(letter)])
   if (/^[АВЕКМНОРСТУХ]\d{3}[АВЕКМНОРСТУХ]{2}\d{2,3}$/.test(plate)) return { type: "plate", value: plate }
   return null
 }

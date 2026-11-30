@@ -18,10 +18,30 @@ import { matchPublicVehicle, plateSearchKeys } from "../src/lib/vehicle-history-
 import { createTaxiRegistry } from "../src/lib/vehicle-history-taxi.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseMoscowCourtSearch } from "../src/lib/vehicle-history-courts.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { atcSearchUrl, parseAtcSearch } from "../src/lib/vehicle-history-atc.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
+
+test("ATC searches in Windows-1251 and pairs identifiers within one lot", () => {
+  const query = { type: "plate", value: "Н673АА102" } as const
+  assert.match(atcSearchUrl(query).search, /^\?subject=%CD673%C0%C0102&eventSubmit_doList=y$/)
+  const head = '<title>Аукционный тендерный центр</title><input name="subject">'
+  const html = `${head}<table><tr onclick="window.location='/trade/view/purchase/general.html?id=85215';">
+    <td>1</td><td>Организатор скрыт</td><td>
+    <div>Лот № 1. Государственный регистрационный знак: А124ВС77. Идентификационный номер (VIN): 1HGCM82633A004353.</div>
+    <div>Лот № 2. Государственный номер: Н673 АА/102. Идентификационный номер (VIN): ${vin}.</div>
+    </td><td>Завершены</td><td></td></tr></table>`
+  const checks = parseAtcSearch(html, query)
+  assert.equal(checks[0].archivedVin, vin)
+  assert.equal(checks[0].evidence?.href, "https://atctrade.ru/trade/view/purchase/general.html?id=85215")
+  assert.equal(parseAtcSearch(html, { type: "vin", value: vin })[0].archivedPlate, query.value)
+  assert.doesNotMatch(JSON.stringify(checks), /скрыт|1HGCM82633A004353/)
+  assert.equal(parseAtcSearch(`${head}<p>Нет торгов в данной категории</p>`, query)[0].status, "empty")
+  assert.equal(parseAtcSearch(`${head}<p>Доступ ограничен</p>`, query)[0].status, "unavailable")
+})
 
 test("court hits require the complete identifier and expose only date and document link", () => {
   const query = { type: "plate", value: plate } as const
@@ -286,6 +306,19 @@ test("an exact archived plate match is reported without resolving the current VI
   assert.equal(report.plateChecks?.[0].fields?.find(({ label }) => label === "VIN, указанный в извещении")?.value, vin)
   assert.equal(sectionStatus(report.sections.listings), "not_checked")
   assert.ok(report.sections.traffic.every(({ status }) => status === "not_checked"))
+})
+
+test("open checks continue by plate and by a VIN from a verified publication", async () => {
+  const seen: string[] = []
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    platePublications: async () => [{ title: "Лот", source: "АТЦ", status: "found", summary: "Архив", archivedVin: vin }],
+    russianRecalls: async (identifier) => { seen.push(`recall:${identifier}`); return noRecall(identifier) },
+    taxiRegistry: async ({ type }) => { seen.push(`taxi:${type}`); return [] },
+    courts: async ({ type }) => { seen.push(`court:${type}`); return [] },
+    publications: async (identifier) => { seen.push(`listings:${identifier}`); return [] },
+  })
+  assert.equal(report.archiveVinDetails?.vin, vin)
+  assert.deepEqual(seen.sort(), ["taxi:plate", "taxi:vin", "court:plate", "court:vin", `recall:${vin}`, `listings:${vin}`].sort())
 })
 
 test("conflicting or truncated archival candidates never start VIN checks", async () => {

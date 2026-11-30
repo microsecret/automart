@@ -163,7 +163,9 @@ export default function HistoryCheckPage() {
       setReport(next)
       if (identifier.type === "plate" && !next.vin) {
         setActive(next.plateChecks?.length ? "listings" : "identity")
-        setIssue({ kind: "plate", message: "Текущий VIN по госномеру не подтверждён." })
+        setIssue({ kind: "plate", message: next.archiveVinDetails
+          ? "В публикации найден VIN. В отчёте уже есть дополнительные проверки по нему."
+          : "Подключённые источники не подтвердили полный VIN для этого госномера." })
       } else {
         setActive(sectionStatus(next.sections.traffic) === "not_checked" ? "specs" : "traffic")
       }

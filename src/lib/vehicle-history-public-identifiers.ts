@@ -1,10 +1,10 @@
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseHistoryIdentifier, type HistoryIdentifier } from "./vehicle-history.ts"
 
-const plates = /(?<![\p{L}\p{N}])[АВЕКМНОРСТУХABEKMHOPCTYX]\s*\d{3}\s*[АВЕКМНОРСТУХABEKMHOPCTYX]{2}\s*\d{2,3}(?![\p{L}\p{N}])/giu
+const plates = /(?<![\p{L}\p{N}])[АВЕКМНОРСТУХABEKMHOPCTYX]\s*\d{3}\s*[АВЕКМНОРСТУХABEKMHOPCTYX]\s*[АВЕКМНОРСТУХABEKMHOPCTYX]\s*[/–-]?\s*\d{2,3}(?![\p{L}\p{N}])/giu
 const vins = /(?<![\p{L}\p{N}])[A-HJ-NPR-Z0-9]{17}(?![\p{L}\p{N}])/giu
-const plateLabel = /(?<!\p{L})(?:гос\.?\s*номер|грз|государственный\s+регистрационный\s+(?:номер|знак))\s*[:№#-]?\s*$/iu
-const vinLabel = /(?<!\p{L})(?:vin|вин)\s*[:№#-]?\s*$/iu
+const plateLabel = /(?<!\p{L})(?:гос\.?\s*номер|грз|государственный\s+(?:регистрационный\s+)?(?:номер|знак)|г\s*\/\s*н\.?)\s*[:№#-]{0,2}\s*$/iu
+const vinLabel = /(?<!\p{L})(?:идентификационный\s+номер\s*)?(?:\(\s*(?:vin|вин)\s*\)|vin|вин)\s*[:№#-]?\s*$/iu
 
 export function plateSearchKeys(plate: string): string[] {
   const cyrillic = "АВЕКМНОРСТУХ"
@@ -13,7 +13,8 @@ export function plateSearchKeys(plate: string): string[] {
   return [...new Set([plate, translation].flatMap((key) => {
     const spaced = key.replace(/^(.)(\d{3})(..)(\d{2,3})$/, "$1 $2 $3 $4")
     const grouped = key.replace(/^(.\d{3}..)(\d{2,3})$/, "$1 $2")
-    return [key, spaced, grouped].flatMap((value) => [value, value.toLowerCase()])
+    const withSlash = grouped.replace(" ", "/")
+    return [key, spaced, grouped, withSlash].flatMap((value) => [value, value.toLowerCase()])
   }))]
 }
 
