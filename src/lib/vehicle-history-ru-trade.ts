@@ -29,7 +29,8 @@ export function parseRuTradeSearch(html: string, query: HistoryIdentifier, searc
   const [, listing, paging] = resultTab
   const cards = listing.split(/<div\b[^>]*\bclass="[^"]*\btrade-card\s*"[^>]*>/i).slice(1)
   if (!cards.length) {
-    return !textOnly(listing) && paging.trim() === ""
+    const empty = textOnly(listing) === "Здесь будут актуальные торги Здесь будут старые торги"
+    return empty && paging.trim() === ""
       ? [{ source, title, status: "empty", searchedBy: query.type, summary: "В выдаче площадки по этому идентификатору лотов нет." }]
       : [missingResult()]
   }

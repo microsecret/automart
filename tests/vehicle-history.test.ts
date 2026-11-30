@@ -60,7 +60,9 @@ test("Ru-Trade24 finds exact pairs within a lot and detects incomplete results",
   const splitPair = trade(lot(11, `госномер ${plate}`) + lot(12, `VIN ${vin}`))
   assert.equal(parseRuTradeSearch(page(plate, splitPair, active), lookup, plate)[0].archivedVin, undefined)
   assert.equal(parseRuTradeSearch(page(plate, pair, active + '<a class="paging__link">2</a>'), lookup, plate)[0].moreMatches, true)
-  assert.equal(parseRuTradeSearch(page(plate, "", ""), lookup, plate)[0].status, "empty")
+  const placeholders = "<div>Здесь будут актуальные торги</div><div>Здесь будут старые торги</div>"
+  assert.equal(parseRuTradeSearch(page(plate, placeholders), lookup, plate)[0].status, "empty")
+  assert.equal(parseRuTradeSearch(page(plate, ""), lookup, plate)[0].status, "unavailable")
   assert.equal(parseRuTradeSearch(page(plate, "Попробуйте позже"), lookup, plate)[0].status, "unavailable")
   assert.equal(parseRuTradeSearch(page("Другой запрос", pair), lookup, plate)[0].status, "unavailable")
   assert.equal(parseRuTradePublicationDate('<label for="MsgPublishDateEfr">Размещено</label><div>25.11.2026</div>'), "2026-11-25")
