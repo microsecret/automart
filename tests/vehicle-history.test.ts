@@ -46,6 +46,10 @@ test("registration snapshots require exact VIN and expose dates and owner types 
   assert.equal(archive(vin)?.registrationPeriods?.[0].owner, "Юридическое лицо")
   assert.equal(archive(vin)?.observedOn, "2025-08-20")
   assert.doesNotMatch(JSON.stringify(archive(vin)), /private/)
+  const nis = createRegistrationArchive([entry, { ...entry, observedOn: "2025-09-01", href: "https://nistp.ru/files/402183/1201098.pdf" }])
+  assert.equal(nis(vin)?.source, "Выписка Госавтоинспекции, опубликованная на ЭТП «НИС»")
+  assert.equal(nis(vin)?.observedOn, "2025-09-01")
+  assert.throws(() => createRegistrationArchive([{ ...entry, href: "https://nistp.ru/files/402183/1201098.pdf?redirect=1" }]))
   const report = await collectVehicleHistory({ type: "vin", value: vin }, { publicRegistration: async (value) => archive(value) })
   assert.equal(report.sections.identity.find((check) => check.observedOn)?.vehicleName, "LADA Vesta · 2021")
   assert.equal(parseVehicleRegistration({ success: 1, testMode: true, record: { vin, ownershipPeriods: periods } }, vin).status, "unavailable")
@@ -517,6 +521,36 @@ test("walks initial plate, discovered VIN and another plate exactly once and sho
   assert.equal(report.archivePlateDetails?.plate, older)
   assert.equal(report.sections.identity.find(({ title }) => title === "VIN в записи по госномеру")?.source, "Торги")
   assert.equal(reportSectionChecks(report, "listings").find((check) => check.title === "Прежнее объявление")?.archiveIdentifier?.value, older)
+})
+
+test("follows separately dated plates in parallel while a slow VIN check runs", async () => {
+  const older = "В456ОР102"
+  const newer = "Е321КХ02"
+  const plateCalls: string[] = []
+  let release: () => void = () => {}
+  const recallPending = new Promise<void>((resolve) => { release = resolve })
+  const pending = collectVehicleHistory({ type: "plate", value: plate }, {
+    russianRecalls: async (value) => { await recallPending; return noRecall(value) },
+    platePublications: async (input) => {
+      plateCalls.push(input.value)
+      return [{ title: "Лот", source: "Торги", status: "found", summary: "Публикация",
+        archivedVin: input.value === older ? "WVWZZZ1JZ3W386752" : vin }]
+    },
+    publications: async () => [
+      { title: "Старая карточка", source: "Архив", status: "found", summary: "Карточка", archivedPlate: older, observedOn: "2022-01-01" },
+      { title: "Новая карточка", source: "Архив", status: "found", summary: "Карточка", archivedPlate: newer, observedOn: "2024-01-01" },
+    ],
+  })
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    assert.deepEqual(plateCalls, [plate, newer, older])
+  } finally {
+    release()
+  }
+  const report = await pending
+  assert.equal(report.archivePlateDetails?.plate, newer)
+  assert.deepEqual(report.archivePlateDetails?.additionalPlates, [older])
+  assert.equal(report.archivePlateDetails?.checks.some(({ archivedVin }) => archivedVin === "WVWZZZ1JZ3W386752"), false)
 })
 
 test("regional snapshots recognize a Bashkortostan plate without confusing issuing regions", () => {

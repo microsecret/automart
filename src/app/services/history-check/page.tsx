@@ -30,6 +30,10 @@ function reportTime(report: HistoryReport) {
   }).format(new Date(report.checkedAt)) + " МСК"
 }
 
+function archivePlatesLabel(details: NonNullable<HistoryReport["archivePlateDetails"]>) {
+  return [details.plate, ...(details.additionalPlates ?? [])].join(", ")
+}
+
 function reportName(report: HistoryReport) {
   const vehicle = [...reportSectionChecks(report, "identity"), ...reportSectionChecks(report, "specs")]
     .find(({ status, vehicleName }) => status === "found" && vehicleName)
@@ -167,8 +171,8 @@ function ReportPrint({ report }: { report: HistoryReport }) {
           .map((check, index) => <CheckDetails check={check} key={`${check.title}-${index}`} />)}
       </section>}
       {report.archivePlateDetails && <section className={styles.printSection}>
-        <h2>Добор по архивному госномеру</h2>
-        <p>{report.archivePlateDetails.plate}. Текущая связь номера с автомобилем требует сверки.</p>
+        <h2>Проверки по архивным госномерам</h2>
+        <p>{archivePlatesLabel(report.archivePlateDetails)}. Текущую связь с автомобилем можно сверить с документами.</p>
         {report.archivePlateDetails.checks.filter((check) => !check.archiveSection)
           .map((check, index) => <CheckDetails check={check} key={`${check.title}-${index}`} />)}
       </section>}
@@ -345,11 +349,11 @@ export default function HistoryCheckPage() {
             <dd>{report.vin ?? report.archiveVinDetails?.vin ?? "Не подтверждён"}</dd>
           </div>}
           {report.archivePlateDetails && <div>
-            <dt>Госномер на дату публикации</dt><dd>{report.archivePlateDetails.plate}</dd>
+            <dt>Архивные госномера</dt><dd>{archivePlatesLabel(report.archivePlateDetails)}</dd>
           </div>}
           <div>
             <dt>Дополнительные проверки</dt>
-            <dd>{report.archiveVinDetails && report.archivePlateDetails ? "По госномеру, VIN и прежнему номеру"
+            <dd>{report.archiveVinDetails && report.archivePlateDetails ? "По госномеру, VIN и архивным номерам"
               : report.archiveVinDetails ? "По госномеру и VIN из публикации" : report.archivePlateDetails ? "Включая архивный госномер"
               : report.vin ? "По VIN" : "По госномеру"}</dd>
           </div>
@@ -425,14 +429,15 @@ export default function HistoryCheckPage() {
       {[report.archiveVinDetails, report.archivePlateDetails].flatMap((detail) => {
         if (!detail) return []
         const isVin = "vin" in detail
-        const value = isVin ? detail.vin : detail.plate
+        const value = isVin ? detail.vin : archivePlatesLabel(detail)
         const details = detail.checks.filter((check) => !check.archiveSection || check.status !== "found")
         return [
           <details className={styles.sourceDisclosure} key={value}>
-            <summary>Проверки по {isVin ? "VIN" : "госномеру"} из публикации · {value}</summary>
+            <summary>Проверки по {isVin ? "VIN из публикации" : "архивным номерам"} · {value}</summary>
             <p className={styles.hint}>Связь с автомобилем на текущую дату требует сверки с документами.</p>
             {details.length > 0 && <ul>{details.map((check, index) => <li key={`${check.title}-${index}`}>
-              <span>{check.title} · {check.source}</span><span>{historyStatusLabels[check.status]}</span>
+              <span>{check.title} · {check.source}{!isVin && check.archiveIdentifier && ` · ${check.archiveIdentifier.value}`}</span>
+              <span>{historyStatusLabels[check.status]}</span>
             </li>)}</ul>}
           </details>,
         ]

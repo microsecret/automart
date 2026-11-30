@@ -47,7 +47,7 @@ export type HistoryReport = {
   demo?: boolean
   plateChecks?: HistoryCheck[]
   archiveVinDetails?: { vin: string; checks: HistoryCheck[] }
-  archivePlateDetails?: { plate: string; checks: HistoryCheck[] }
+  archivePlateDetails?: { plate: string; additionalPlates?: string[]; checks: HistoryCheck[] }
   sections: Record<HistorySection, HistoryCheck[]>
 }
 

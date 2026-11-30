@@ -35,6 +35,7 @@ function courtMention(document: CourtDocument, query: HistoryIdentifier, fullDoc
   const searched = query.type === "plate" ? "Госномер" : "VIN"
   return {
     title: "Упоминание в судебном акте", source, status: "found", fields: fields.length ? fields : undefined, searchedBy: query.type,
+    observedOn: document.date?.split(".").reverse().join("-"),
     archivedVin: query.type === "plate" ? counterpart : undefined, archivedPlate: query.type === "vin" ? counterpart : undefined,
     moreMatches: counterparts.size > 1 ? true : undefined,
     summary: (fullDocument ? searched + " указан в полном тексте опубликованного акта." : searched + " указан в опубликованном фрагменте акта.") +

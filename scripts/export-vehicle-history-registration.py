@@ -1,4 +1,4 @@
-"""Export vehicle facts from public ATC attachments with registration results."""
+"""Export vehicle facts from public auction attachments with registration results."""
 
 import argparse
 from datetime import date
@@ -10,7 +10,10 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import pymupdf
 
-URL = re.compile(r"https://atctrade\.ru/files/download/\d{1,15}/(?:[A-Za-z0-9_.-]|%[A-Fa-f0-9]{2})+\.pdf")
+URL = re.compile(
+    r"https://(?:atctrade\.ru/files/download/\d{1,15}/(?:[A-Za-z0-9_.-]|%[A-Fa-f0-9]{2})+"
+    r"|nistp\.ru/files/\d{1,15}/\d{1,15})\.pdf"
+)
 VIN = re.compile(r"[A-HJ-NPR-Z0-9]{17}")
 HEADING = "Периоды владения транспортным средством"
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
@@ -92,7 +95,7 @@ def main():
     opener = build_opener(NoRedirects())
     for href in dict.fromkeys(paths.urls):
         if not URL.fullmatch(href) or any(c in unquote(href.rsplit("/", 1)[1]) for c in "/\\"):
-            raise ValueError("Use a public ATC attachment URL")
+            raise ValueError("Use a public ATC or NIS attachment URL")
         with opener.open(Request(href, headers={"Accept": "application/pdf"}), timeout=15) as response:
             raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES or not raw.startswith(b"%PDF-"):

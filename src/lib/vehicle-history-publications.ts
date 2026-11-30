@@ -27,6 +27,7 @@ function listingCheck(listing: Prisma.ListingGetPayload<{ select: typeof publicL
     title: vehicleName,
     vehicleName,
     source: marketplace, status: "found", summary, archivedVin,
+    observedOn: listing.publishedAt?.toISOString().slice(0, 10),
     fields: [
       { label: "Цена в объявлении", value: formatPrice(listing.price) },
       ...(vehicle.mileage == null ? [] : [{ label: "Пробег со слов продавца", value: formatMileage(vehicle.mileage) }]),
