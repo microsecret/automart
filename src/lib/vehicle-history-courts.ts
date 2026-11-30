@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { configuredHistoryProxy, readHistoryCurlBytes, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { mentionsVehicleIdentifier } from "./vehicle-history-public-identifiers.ts"
+import { mentionsVehicleIdentifier, plateSearchKeys } from "./vehicle-history-public-identifiers.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseHistoryIdentifier } from "./vehicle-history.ts"
 import type { HistoryCheck, HistoryIdentifier } from "./vehicle-history"
@@ -121,7 +121,11 @@ export async function searchMoscowCourtActs(query: HistoryIdentifier): Promise<H
   try {
     const pool = configuredHistoryProxy("moscow-courts")
     const phrases = [query.value]
-    if (query.type === "plate") phrases.push(query.value.replace(/^(.)(\d{3})(..)(\d{2,3})$/, "$1 $2 $3 $4"))
+    if (query.type === "plate") {
+      phrases.push(query.value.replace(/^(.)(\d{3})(..)(\d{2,3})$/, "$1 $2 $3 $4"))
+      const latin = plateSearchKeys(query.value).find((key) => /^[A-Z0-9]+$/.test(key))
+      if (latin) phrases.push(latin)
+    }
     const deadline = Date.now() + deadlineMs
     const searches = await Promise.allSettled(phrases.map(async (phrase) => {
       const url = new URL("/search.php", origin)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { historyDemo, historyHighlights, parseHistoryIdentifier, reportSectionChecks, sectionStatus } from "../src/lib/vehicle-history.ts"
+import { historyDemo, historyHighlights, historySectionLabel, parseHistoryIdentifier, reportSectionChecks, sectionStatus } from "../src/lib/vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -130,6 +130,16 @@ test("buyer summary distinguishes missing, empty and positive values", () => {
   assert.equal(byTitle.get("Пробег")?.value.replace(/\s/g, ""), "82000км")
   const noVin = historyHighlights({ ...historyDemo, vin: null })
   assert.equal(noVin.find(({ title }) => title === "Пробег")?.status, "not_checked")
+})
+
+test("graph distinguishes a partial check from a completed empty section", () => {
+  const taxi = { title: "Такси", source: "Реестр такси", summary: "Нет совпадений", status: "empty", searchedBy: "plate" } as const
+  const accident = { title: "Архив ДТП", source: "ГИБДД", summary: "Доступ недоступен", status: "not_checked" } as const
+  const court = { title: "Упоминания в судебных актах", source: "Суды", summary: "Есть похожие акты", status: "not_checked", searchedBy: "plate" } as const
+  assert.equal(historySectionLabel([taxi, accident, court]), "Проверено частично")
+  assert.equal(historySectionLabel([taxi]), "В источниках записей нет")
+  assert.equal(historySectionLabel([court]), "Совпадение не подтверждено")
+  assert.equal(historySectionLabel([accident]), "Не проверено")
 })
 
 test("Fabrikant and RTS use public lots without joining identifiers across cards", () => {
@@ -505,6 +515,7 @@ test("walks initial plate, discovered VIN and another plate exactly once and sho
   assert.deepEqual(order, [plate, vin, older])
   assert.equal(report.vin, null)
   assert.equal(report.archivePlateDetails?.plate, older)
+  assert.equal(report.sections.identity.find(({ title }) => title === "VIN в записи по госномеру")?.source, "Торги")
   assert.equal(reportSectionChecks(report, "listings").find((check) => check.title === "Прежнее объявление")?.archiveIdentifier?.value, older)
 })
 
@@ -600,6 +611,10 @@ test("public text requires an explicit, complete identifier and an unambiguous p
   assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: ${vin}, также А124ВС77`, query), {})
   assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: ${vin}, VIN: WVWZZZ1JZ3W386752`, query), {})
   assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: 00000000000000000`, query), {})
+  assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}`, query, vin), { archivedVin: vin })
+  assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}`, { type: "vin", value: vin }, vin.toLowerCase()), { archivedPlate: plate })
+  assert.deepEqual(matchPublicVehicle(`ГРЗ: ${plate}, VIN: WVWZZZ1JZ3W386752`, query, vin), {})
+  assert.equal(matchPublicVehicle(`Подбор ${plate}`, query, vin), null)
 })
 
 test("the report shows checked plate sources and keeps conflicting evidence visible", () => {

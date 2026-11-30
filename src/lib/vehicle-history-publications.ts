@@ -15,7 +15,7 @@ import { findTorgiPublications } from "@/lib/vehicle-history-torgi"
 const marketplace = "Объявления LeWheel"
 const publicListingSelect = {
   price: true, publishedAt: true,
-  vehicle: { select: { id: true, make: true, model: true, year: true, mileage: true, images: true } },
+  vehicle: { select: { id: true, make: true, model: true, year: true, mileage: true, images: true, vin: true } },
 } as const satisfies Prisma.ListingSelect
 
 function listingCheck(listing: Prisma.ListingGetPayload<{ select: typeof publicListingSelect }>, summary: string, archivedVin?: string): HistoryCheck | null {
@@ -71,7 +71,7 @@ async function findListingsByPlate(plate: HistoryIdentifier): Promise<HistoryChe
     const moreMatches = candidates.length > limit ? true : undefined
     const checks = candidates.slice(0, limit).flatMap((listing): HistoryCheck[] => {
       const text = [listing.description, listing.vehicle?.description].filter(Boolean).join("\n")
-      const match = matchPublicVehicle(text, plate)
+      const match = matchPublicVehicle(text, plate, listing.vehicle?.vin)
       if (!match) return []
       const check = listingCheck(listing, "Продавец указал этот госномер в открытом объявлении.", match.archivedVin)
       return check ? [{ ...check, moreMatches }] : []
@@ -110,7 +110,7 @@ export async function findVehiclePublications(vin: string): Promise<HistoryCheck
   const publicListing = listing ? listingCheck(listing, "В карточке автомобиля указан этот VIN.") : null
   if (publicListing) {
     const text = [listing?.description, listing?.vehicle?.description].filter(Boolean).join("\n")
-    const plate = matchPublicVehicle(text, { type: "vin", value: vin })?.archivedPlate
+    const plate = matchPublicVehicle(text, { type: "vin", value: vin }, listing?.vehicle?.vin)?.archivedPlate
     if (plate) {
       publicListing.archivedPlate = plate
       publicListing.fields?.push({ label: "Госномер из объявления", value: plate })

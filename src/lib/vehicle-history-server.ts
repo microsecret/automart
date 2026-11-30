@@ -383,9 +383,9 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     : vinFollowUp?.then((detail) => detail ? getArchivePlateDetails(detail.checks, detail.vin, sources, initialPlate) : undefined)
   const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt, archiveVinDetails, archivePlateDetails, finance, registration, policies, snapshot] = await Promise.all([
     technicalChecks(vin, sources),
-    vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
-    vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
-    vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin, "Реестр уведомлений ФНП"),
+    vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, registry ? noVin : missingRegistry),
+    vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, registry ? noVin : missingRegistry),
+    vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, registry ? noVin : missingRegistry, "Реестр уведомлений ФНП"),
     publicationsByVin,
     plateChecks,
     taxiByInput,
@@ -399,6 +399,21 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     insuranceHistory(vin, sources),
     publicRegistration(vin, sources),
   ])
+  if (archiveVinDetails) {
+    const origin = [...(plateResults ?? []), ...inputTaxi, ...inputCourt]
+      .find((check) => check.status === "found" && check.archivedVin === archiveVinDetails.vin)
+    if (origin) sections.identity.push({
+      title: "VIN в записи по госномеру",
+      source: origin.source,
+      status: "found",
+      summary: "В источнике указана эта пара. Текущую связь госномера и VIN можно сверить с документами.",
+      fields: [{ label: "VIN из источника", value: archiveVinDetails.vin },
+        ...(origin.observedOn ? [{ label: "Сведения на дату", value: origin.observedOn.split("-").reverse().join(".") }] : [])],
+      searchedBy: "plate",
+      observedOn: origin.observedOn,
+      evidence: origin.evidence && { href: origin.evidence.href, label: origin.evidence.label },
+    })
+  }
   if (snapshot?.status === "found" && registration.status === "not_checked") sections.identity.push(snapshot)
   else sections.identity.push(registration, ...(snapshot ? [snapshot] : []))
   sections.insurance.push(...policies, unchecked("Страховые случаи и выплаты", "Для проверки нужен источник страховых событий по этому автомобилю. Сведения о полисе покрывают только страхование."))
@@ -409,6 +424,6 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     !confirmedTaxi.some((check) => check.status === "found" && check.source === candidate.source && check.title === candidate.title))] : inputTaxi
   sections.traffic.push(accidents, restrictions, ...taxiResults, ...vinCourt,
     ...inputCourt.filter(({ evidence }) => !evidence || !vinCourtLinks.has(evidence.href)))
-  sections.finance.push(pledge, unchecked("Лизинг и обременения", vin ? "Автоматический доступ к сообщениям реестра пока недоступен." : noVin, "Федресурс"), ...finance)
+  sections.finance.push(pledge, unchecked("Лизинг и обременения", "Автоматический доступ к сообщениям реестра пока недоступен.", "Федресурс"), ...finance)
   return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails, archivePlateDetails }
 }

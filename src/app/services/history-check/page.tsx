@@ -11,8 +11,8 @@ import {
 } from "@tabler/icons-react"
 import { ApiClientError, fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import {
-  historyDemo, historyHighlights, historySectionIds, historySections, historyStatusLabels, parseHistoryIdentifier, reportSectionChecks, sectionStatus,
-  type HistoryCheck, type HistoryHighlight, type HistoryReport, type HistorySection,
+  historyDemo, historyHighlights, historySectionIds, historySectionLabel, historySections, historyStatusLabels,
+  parseHistoryIdentifier, reportSectionChecks, sectionStatus, type HistoryCheck, type HistoryHighlight, type HistoryReport, type HistorySection,
 } from "@/lib/vehicle-history"
 import styles from "./page.module.css"
 
@@ -48,24 +48,12 @@ function reportName(report: HistoryReport) {
   return fromTaxi.size === 1 ? `${[...fromTaxi][0]} (из реестра такси)` : undefined
 }
 
-function checkLabel(report: HistoryReport, section: HistorySection) {
-  const checks = reportSectionChecks(report, section)
-  const status = sectionStatus(checks)
-  if (status === "found" && checks.filter((check) => check.status === "found").every((check) => check.archiveIdentifier)) {
-    return "Из публикации"
-  }
-  if (!report.demo && !report.vin && section === "traffic" && status === "not_checked" &&
-    checks.some((check) => check.searchedBy === "plate")) {
-    return "Проверен госномер"
-  }
-  return !report.demo && !report.vin && status === "not_checked" && (section === "traffic" || section === "specs" || section === "finance")
-    ? "Требуется VIN" : historyStatusLabels[status]
-}
-
 function CheckDetails({ check }: { check: HistoryCheck }) {
   return (
     <div className={styles.check}>
-      <span className={styles.status} data-status={check.status}>{historyStatusLabels[check.status]}</span>
+      <span className={styles.status} data-status={check.status}>
+        {check.status === "not_checked" && check.searchedBy ? "Совпадение не подтверждено" : historyStatusLabels[check.status]}
+      </span>
       <h3>{check.title}</h3>
       <p>{check.summary}</p>
       {check.archiveIdentifier && <p className={styles.archiveProvenance}>
@@ -274,7 +262,11 @@ export default function HistoryCheckPage() {
   }
 
   const activeSection = historySections[active]
-  const activeChecks = report ? reportSectionChecks(report, active) : []
+  const sectionChecks = report ? historySectionIds.map((section) => {
+    const checks = reportSectionChecks(report, section)
+    return { section, checks, label: historySectionLabel(checks), status: sectionStatus(checks) }
+  }) : []
+  const activeChecks = sectionChecks.find(({ section }) => section === active)?.checks ?? []
   const orderedChecks = activeChecks.sort((first, second) => Number(second.status === "found") - Number(first.status === "found"))
   const isDemo = Boolean(report?.demo)
   const archivalChecks = report ? [...(report.plateChecks ?? []), ...report.sections.traffic] : []
@@ -371,13 +363,13 @@ export default function HistoryCheckPage() {
           <h2>Откуда сведения</h2>
           <p>Откройте раздел, чтобы увидеть источник и результат проверки.</p>
           <ul>
-            {historySectionIds.map((id) => {
+            {sectionChecks.map(({ section: id, label }) => {
               const Icon = sectionIcons[id]
               return (
                 <li key={id}>
                   <button type="button" className={styles.sourceButton} aria-pressed={active === id} aria-controls="history-source-details" onClick={() => selectSection(id, true)}>
                     <Icon size={21} stroke={1.65} aria-hidden />
-                    <span><b>{historySections[id].title}</b><small>{checkLabel(report, id)}</small></span>
+                    <span><b>{historySections[id].title}</b><small>{label}</small></span>
                     <IconArrowRight size={16} aria-hidden />
                   </button>
                 </li>
@@ -395,16 +387,15 @@ export default function HistoryCheckPage() {
               <b>{report.query.value}</b>
               <span>{report.query.type === "plate" ? "Госномер" : "VIN"}</span>
             </div>
-            {historySectionIds.map((id) => {
+            {sectionChecks.map(({ section: id, label, status: result }) => {
               const Icon = sectionIcons[id]
               const section = historySections[id]
-              const result = sectionStatus(reportSectionChecks(report, id))
               return (
                 <button type="button" className={styles.node} key={id} data-node={id} data-status={result}
                   aria-pressed={active === id} aria-controls="history-source-details"
                   onClick={() => selectSection(id, true)}>
                   <Icon size={23} stroke={1.65} aria-hidden />
-                  <span><b>{section.title}</b><small>{checkLabel(report, id)}</small></span>
+                  <span><b>{section.title}</b><small>{label}</small></span>
                 </button>
               )
             })}

@@ -71,6 +71,21 @@ export function sectionStatus(checks: HistoryCheck[]): HistoryStatus {
   return "not_checked"
 }
 
+export function historySectionLabel(checks: HistoryCheck[]): string {
+  const status = sectionStatus(checks)
+  if (status === "found" && checks.filter((check) => check.status === "found").every((check) => check.archiveIdentifier)) {
+    return "По архивным данным"
+  }
+  if (status !== "found" && status !== "empty" && checks.some((check) => check.status === "empty")) {
+    return "Проверено частично"
+  }
+  if (status === "not_checked" && checks.some((check) => check.searchedBy && check.status === "not_checked")) {
+    return "Совпадение не подтверждено"
+  }
+  if (checks.length && checks.every((check) => check.status === "out_of_scope")) return historyStatusLabels.out_of_scope
+  return status === "empty" ? "В источниках записей нет" : historyStatusLabels[status]
+}
+
 export function reportSectionChecks(report: HistoryReport, section: HistorySection): HistoryCheck[] {
   const primary = section === "listings" && report.plateChecks?.length && !report.vin
     ? report.plateChecks : report.sections[section]
