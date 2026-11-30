@@ -1,5 +1,4 @@
 import type { Prisma } from "@prisma/client"
-import { buildPublicAuctionPolicy } from "@/lib/auction-public-catalog"
 import { formatDate, formatMileage, formatPrice } from "@/lib/format"
 import { publicListingWhere } from "@/lib/listing-lifecycle"
 import { parseMarketplaceImages } from "@/lib/media-url"
@@ -11,7 +10,6 @@ import { matchPublicVehicle, plateSearchKeys } from "@/lib/vehicle-history-publi
 import { findTorgiPublications } from "@/lib/vehicle-history-torgi"
 
 const marketplace = "Объявления LeWheel"
-const auctions = "Аукционный каталог LeWheel"
 const publicListingSelect = {
   price: true, publishedAt: true,
   vehicle: { select: { id: true, make: true, model: true, year: true, mileage: true, images: true } },
@@ -92,24 +90,27 @@ export async function findPlatePublications(plate: HistoryIdentifier): Promise<H
 
 export async function findVehiclePublications(vin: string): Promise<HistoryCheck[]> {
   const variants = [vin, vin.toLowerCase()]
-  const [listingResult, auctionResult, externalResult] = await Promise.allSettled([
+  const [listingResult, externalResult] = await Promise.allSettled([
     prisma.listing.findFirst({
       where: { ...publicListingWhere, archivedAt: null, vehicle: { is: { vin: { in: variants } } } },
       orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
-      select: publicListingSelect,
-    }),
-    prisma.auctionListing.findMany({
-      where: { AND: [buildPublicAuctionPolicy().where, { vin: { in: variants } }] },
-      orderBy: [{ sourceLastSeenAt: "desc" }, { id: "asc" }],
-      take: 3,
-      select: { id: true, make: true, model: true, year: true, country: true, sourceLastSeenAt: true, mileage: true, lotNumber: true },
+      select: {
+        ...publicListingSelect, description: true,
+        vehicle: { select: { ...publicListingSelect.vehicle.select, description: true } },
+      },
     }),
     findExternalPublications({ type: "vin", value: vin }),
   ])
   const results: HistoryCheck[] = []
-  const publicListing = listingResult.status === "fulfilled" && listingResult.value
-    ? listingCheck(listingResult.value, "Продавец указал этот VIN в открытом объявлении.") : null
+  const listing = listingResult.status === "fulfilled" ? listingResult.value : null
+  const publicListing = listing ? listingCheck(listing, "В карточке автомобиля указан этот VIN.") : null
   if (publicListing) {
+    const text = [listing?.description, listing?.vehicle?.description].filter(Boolean).join("\n")
+    const plate = matchPublicVehicle(text, { type: "vin", value: vin })?.archivedPlate
+    if (plate) {
+      publicListing.archivedPlate = plate
+      publicListing.fields?.push({ label: "Госномер из объявления", value: plate })
+    }
     results.push(publicListing)
   } else {
     results.push({
@@ -119,27 +120,6 @@ export async function findVehiclePublications(vin: string): Promise<HistoryCheck
     })
   }
 
-  if (auctionResult.status === "fulfilled" && auctionResult.value.length) {
-    results.push(...auctionResult.value.map((lot, index): HistoryCheck => ({
-      title: `${lot.make} ${lot.model} · ${lot.year} · лот ${index + 1}`,
-      source: auctions,
-      status: "found",
-      summary: "В публичной карточке аукциона указан этот VIN. Наличие лота не подтверждает заключение сделки.",
-      fields: [
-        { label: "Рынок", value: lot.country },
-        ...(lot.lotNumber ? [{ label: "Номер лота", value: lot.lotNumber }] : []),
-        ...(lot.mileage == null ? [] : [{ label: "Пробег из карточки", value: formatMileage(lot.mileage) }]),
-        ...(lot.sourceLastSeenAt ? [{ label: "Карточка подтверждена", value: formatDate(lot.sourceLastSeenAt) }] : []),
-      ],
-      evidence: { href: `/auctions/${encodeURIComponent(lot.id)}`, label: "Открыть лот и фотографии" },
-    })))
-  } else {
-    results.push({
-      title: "Публичные аукционные лоты", source: auctions,
-      status: auctionResult.status === "fulfilled" ? "empty" : "unavailable",
-      summary: auctionResult.status === "fulfilled" ? "В текущем аукционном каталоге совпадений по VIN нет." : "Аукционный каталог не ответил.",
-    })
-  }
   if (externalResult.status === "fulfilled") results.push(...externalResult.value)
   return results
 }

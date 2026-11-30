@@ -3,7 +3,7 @@ import { open } from "node:fs/promises"
 import { parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier } from "./vehicle-history.ts"
 
 const source = "Управление дорог и транспорта Липецкой области"
-const title = "Региональный реестр легковых такси"
+const title = "Архив такси Липецкой области"
 const sourceUrl = "https://transport-admlr.ru/regionalnye-reestry"
 const maxBytes = 2 * 1024 * 1024
 
@@ -44,17 +44,23 @@ export function createTaxiRegistry(payload: unknown) {
   }
   return (query: HistoryIdentifier): HistoryCheck[] => {
     const rows = index[query.type].get(query.value) ?? []
+    if (!rows.length && query.type === "plate" && query.value.slice(-2) !== "48") return [{
+      title, source, status: "out_of_scope", fields: [snapshotField],
+      summary: "Выгрузка относится к Липецкой области. Проверка реестра региона госномера не выполнена.",
+    }]
     if (!rows.length) return [{
-      title, source, status: "empty", fields: [snapshotField],
+      title, source, status: "empty", searchedBy: query.type, fields: [snapshotField],
       summary: "Совпадений в опубликованном снимке Липецкой области нет. Другие регионы и более ранние записи этой проверкой не охвачены.",
     }]
     return rows.slice(0, 6).map((row) => ({
-      title: `Запись такси № ${row.number}`, source, status: "found",
+      title: `Запись такси № ${row.number}`, source, status: "found", searchedBy: query.type,
       summary: "Запись была действующей на дату регионального снимка. Текущий статус требует актуальной проверки.",
       archivedVin: query.type === "plate" ? row.vin : undefined,
+      archivedPlate: query.type === "vin" ? row.plate : undefined,
       moreMatches: rows.length > 6 ? true : undefined,
       fields: [snapshotField, { label: "Дата внесения записи", value: dateLabel(row.addedOn) },
-        ...(query.type === "plate" && row.vin ? [{ label: "VIN в реестре", value: row.vin }] : [])],
+        ...(query.type === "plate" && row.vin ? [{ label: "VIN в реестре", value: row.vin }] : []),
+        ...(query.type === "vin" ? [{ label: "Госномер на дату снимка", value: row.plate }] : [])],
       evidence: { href: sourceUrl, label: "Опубликованная выгрузка реестра" },
     }))
   }

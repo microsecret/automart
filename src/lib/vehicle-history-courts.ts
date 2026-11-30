@@ -38,7 +38,7 @@ export function parseMoscowCourtSearch(data: unknown, query: HistoryIdentifier) 
         : undefined
       const href = new URL(document.url, origin).href
       documents.set(href, {
-        title: "Упоминание в судебном акте", source, status: "found", fields,
+        title: "Упоминание в судебном акте", source, status: "found", fields, searchedBy: query.type,
         summary: query.type === "plate"
           ? "Госномер указан в опубликованном фрагменте акта. Связь с текущим автомобилем и предмет спора требуют сверки."
           : "VIN указан в опубликованном фрагменте акта. Предмет спора можно проверить по документу.",
@@ -67,7 +67,7 @@ export async function searchMoscowCourtActs(query: HistoryIdentifier): Promise<H
       if (matches.length) return matches
       candidates ||= total > 0
     }
-    return [{ title, source, status: candidates ? "not_checked" : "empty", summary: candidates
+    return [{ title, source, searchedBy: query.type, status: candidates ? "not_checked" : "empty", summary: candidates
       ? "Поиск предложил похожие акты. Точное совпадение идентификатора в опубликованных фрагментах не подтверждено."
       : "Поиск по опубликованным актам московских судов не вернул упоминаний этого идентификатора." }]
   } catch {

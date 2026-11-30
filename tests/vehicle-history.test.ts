@@ -21,9 +21,7 @@ import { parseMoscowCourtSearch } from "../src/lib/vehicle-history-courts.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
-const vpic = { Results: [{
-  VIN: vin, Make: "HONDA", Model: "Accord", ModelYear: "2003", DisplacementL: "2.998832712", ErrorCode: "0", ownerName: "hidden",
-}] }
+const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
 
 test("court hits require the complete identifier and expose only date and document link", () => {
   const query = { type: "plate", value: plate } as const
@@ -49,7 +47,6 @@ test("checks court documents by plate and by resolved VIN and deduplicates the s
   const input = { type: "plate", value: plate } as const
   const called: string[] = []
   const report = await collectVehicleHistory(input, {
-    decode: async () => vpic,
     registry: async (method) => method === "gos2vin" ? { success: 1, licensePlate: plate, vin } : {},
     courts: async (query) => {
       called.push(query.type)
@@ -65,28 +62,63 @@ test("enriches a plate from a dated taxi record and never publishes unrelated fi
     number: "48_123", plate, vin, addedOn: "2026-10-24", privateName: "hidden",
   }] })
   const report = await collectVehicleHistory({ type: "plate", value: plate }, {
-    taxiRegistry: async (query) => findTaxi(query), decode: async () => vpic,
+    taxiRegistry: async (query) => findTaxi(query), russianRecalls: async (value) => noRecall(value),
   })
   assert.equal(report.vin, null)
   assert.equal(report.archiveVinDetails?.vin, vin)
-  assert.ok(report.archiveVinDetails?.checks.some((check) => check.vehicleName?.includes("Accord")))
+  assert.ok(report.archiveVinDetails?.checks.some((check) => check.source === "Росстандарт"))
   assert.equal(report.sections.traffic.at(-1)?.status, "found")
   assert.match(report.sections.traffic.at(-1)?.summary ?? "", /на дату регионального снимка/)
   assert.ok(!JSON.stringify(report).includes("hidden"))
   assert.equal(findTaxi({ type: "vin", value: vin })[0].status, "found")
-  assert.equal(findTaxi({ type: "plate", value: "А000АА00" })[0].status, "empty")
+  assert.equal(findTaxi({ type: "plate", value: "А000АА00" })[0].status, "out_of_scope")
   assert.throws(() => createTaxiRegistry({ snapshotOn: "2026-11-31", records: [{}] }), /Invalid taxi registry/)
 })
 
 test("keeps taxi and publication clues separate when their VINs disagree", async () => {
   const report = await collectVehicleHistory({ type: "plate", value: plate }, {
-    decode: async () => assert.fail("Different VIN clues must not start VIN checks"),
+    russianRecalls: async () => assert.fail("Different VIN clues must not start VIN checks"),
     taxiRegistry: async () => [{ title: "Такси", summary: "Снимок", source: "Реестр", status: "found", archivedVin: vin }],
     platePublications: async () => [{ title: "Лот", summary: "Архив", source: "Архив", status: "found", archivedVin: "1HGCM82633A004353" }],
   })
   assert.equal(report.archiveVinDetails, undefined)
   assert.equal(report.sections.traffic.at(-1)?.archivedVin, vin)
   assert.equal(report.plateChecks?.[0].archivedVin, "1HGCM82633A004353")
+})
+
+test("checks an archival plate discovered by VIN without pivoting to a different car", async () => {
+  const original = "1HGCM82633A004352"
+  const unrelated = "1HGCM82633A004353"
+  const listing = { title: "Лот", source: "Архив", status: "found", summary: "Архив" } as const
+  const calls: string[] = []
+  const report = await collectVehicleHistory({ type: "vin", value: original }, {
+    publications: async (key) => {
+      assert.equal(key, original)
+      calls.push("VIN")
+      return [{ ...listing, archivedPlate: plate }]
+    },
+    platePublications: async ({ value }) => {
+      assert.equal(value, plate)
+      calls.push("plate")
+      return [{ ...listing, archivedVin: original }, { ...listing, archivedVin: unrelated }]
+    },
+    courts: async ({ type }) => [{ ...listing, title: `Суды по ${type}` }],
+  })
+  assert.deepEqual(calls, ["VIN", "plate"])
+  assert.equal(report.vin, original)
+  assert.equal(report.archiveVinDetails, undefined)
+  assert.equal(report.archivePlateDetails?.plate, plate)
+  assert.deepEqual(report.archivePlateDetails?.checks.map(({ title }) => title), ["Лот", "Суды по plate"])
+  assert.ok(!JSON.stringify(report).includes(unrelated))
+})
+
+test("does not follow two conflicting archival plates", async () => {
+  const match = { title: "Лот", source: "Архив", status: "found", summary: "Архив" } as const
+  const report = await collectVehicleHistory({ type: "vin", value: vin }, {
+    publications: async () => [{ ...match, archivedPlate: plate }, { ...match, archivedPlate: "К100УК102" }],
+    platePublications: async () => assert.fail("Ambiguous plate must not start a new lookup"),
+  })
+  assert.equal(report.archivePlateDetails, undefined)
 })
 
 test("normalizes a VIN and a Russian plate and rejects malformed input", () => {
@@ -98,17 +130,6 @@ test("normalizes a VIN and a Russian plate and rejects malformed input", () => {
   assert.equal(parseHistoryIdentifier("Z123BC77"), null)
 })
 
-test("provides technical facts in the public profile and distinguishes unchecked history", async () => {
-  const report = await collectVehicleHistory({ type: "vin", value: vin }, { decode: async () => vpic })
-  assert.equal(report.sections.specs[0].status, "found")
-  assert.deepEqual(report.sections.specs[0].fields?.find(({ label }) => label === "Объём двигателя, л"), {
-    label: "Объём двигателя, л", value: "3",
-  })
-  assert.equal(sectionStatus(report.sections.traffic), "not_checked")
-  assert.equal(sectionStatus(report.sections.finance), "not_checked")
-  assert.doesNotMatch(JSON.stringify(report), /ownerName|hidden/)
-})
-
 test("a plate does not trigger technical or registry requests unless its VIN is matched", async () => {
   for (const result of [
     { success: 1, licensePlate: "А123ВС78", vin },
@@ -117,7 +138,7 @@ test("a plate does not trigger technical or registry requests unless its VIN is 
   ]) {
     const calls: string[] = []
     const report = await collectVehicleHistory({ type: "plate", value: plate }, {
-      decode: async () => { calls.push("decode"); return vpic },
+      russianRecalls: async (value) => { calls.push("recall"); return noRecall(value) },
       registry: async (method) => { calls.push(method); return result },
     })
     assert.equal(report.vin, null)
@@ -139,11 +160,11 @@ test("matching a plate fans out four VIN checks without waiting for each result"
       await barrier
       return [{ title: "Старое извещение", source: "ГИС «Торги»", status: "found", summary: "Поиск по госномеру", archivedVin: "WVWZZZ1JZ3W386752" }]
     },
-    decode: async (value) => {
+    russianRecalls: async (value) => {
       assert.equal(value, vin)
-      calls.push("decode")
+      calls.push("recall")
       await barrier
-      return vpic
+      return noRecall(value)
     },
     registry: async (method, value) => {
       calls.push(method)
@@ -164,7 +185,7 @@ test("matching a plate fans out four VIN checks without waiting for each result"
     assert.deepEqual(calls, ["gos2vin", "platePublications"])
     resolvePlate()
     await new Promise((resolve) => setImmediate(resolve))
-    assert.deepEqual(calls, ["gos2vin", "platePublications", "decode", "accidents", "score", "pledge"])
+    assert.deepEqual(calls, ["gos2vin", "platePublications", "recall", "accidents", "score", "pledge"])
   } finally {
     resolvePlate()
     complete()
@@ -180,7 +201,7 @@ test("matching a plate fans out four VIN checks without waiting for each result"
 
 test("never marks absent, mismatched or failed source responses as clean", async () => {
   const report = await collectVehicleHistory({ type: "vin", value: vin }, {
-    decode: async () => ({ Results: [{ ...vpic.Results[0], VIN: "WVWZZZ1JZ3W386752" }] }),
+    russianRecalls: async () => "<p>VIN код WVWZZZ1JZ3W386752 не найден среди отзывных кампаний</p>",
     registry: async (method) => {
       if (method === "score") return { success: 1, found: 0, restrictions: [], searches: [] }
       if (method === "accidents") return { success: 1, query: { vin }, notInArchive: true, found: 0, hasAccidents: false }
@@ -194,23 +215,8 @@ test("never marks absent, mismatched or failed source responses as clean", async
   assert.equal(historyDemo.demo, true)
 })
 
-test("Russian VIN recalls and US model recalls remain distinct in reports", async () => {
-  const report = await collectVehicleHistory({ type: "vin", value: vin }, {
-    decode: async () => vpic,
-    russianRecalls: async (identifier) => `<p>VIN код ${identifier} не найден среди отзывных кампаний</p>`,
-    recalls: async (identity) => {
-      assert.deepEqual(identity, { make: "HONDA", model: "Accord", modelYear: "2003" })
-      return { Count: 1, results: [{ Make: "HONDA", Model: "ACCORD", ModelYear: "2003", NHTSACampaignNumber: "04V176000", Component: "POWER TRAIN" }] }
-    },
-  })
-  assert.deepEqual(report.sections.specs.map(({ status }) => status), ["found", "empty", "found"])
-  assert.match(report.sections.specs[2].summary, /Применимость к этому VIN/)
-  assert.equal(report.sections.specs[2].fields?.at(-1)?.label, "04V176000")
-})
-
-test("publications use the resolved VIN and model ratings stay in the technical section", async () => {
+test("publications and Russian campaigns use the resolved VIN", async () => {
   const report = await collectVehicleHistory({ type: "plate", value: plate }, {
-    decode: async () => vpic,
     registry: async (method) => method === "gos2vin" ? { success: 1, licensePlate: plate, vin } : { success: 0 },
     publications: async (value) => {
       assert.equal(value, vin)
@@ -219,25 +225,32 @@ test("publications use the resolved VIN and model ratings stay in the technical 
         evidence: { href: "/listings/vehicle/test", label: "Объявление" },
       }]
     },
-    safetyRatings: async (identity) => {
-      assert.deepEqual(identity, { make: "HONDA", model: "Accord", modelYear: "2003" })
-      return { title: "Испытанная модификация", summary: "Рынок США", source: "NHTSA NCAP", status: "found" }
+    russianRecalls: async (value) => {
+      assert.equal(value, vin)
+      return noRecall(value)
     },
   })
   assert.equal(report.sections.listings[0].evidence?.href, "/listings/vehicle/test")
-  assert.equal(report.sections.specs[1].source, "NHTSA NCAP")
-  assert.ok(report.sections.traffic.every(({ source }) => source !== "NHTSA NCAP"))
+  assert.deepEqual(report.sections.specs.map(({ source }) => source), ["Росстандарт"])
 })
 
 test("official auction results require an exact, unambiguous structured VIN", () => {
   const id = "24000001340000000121_1"
-  const matching = { id, characteristics: [{ code: "vin", characteristicValue: vin.toLowerCase() }] }
+  const matching = { id, characteristics: [
+    { code: "vin", characteristicValue: vin.toLowerCase() }, { code: "regNumber", characteristicValue: plate },
+    { code: "carMarka", characteristicValue: "ЛАДА" }, { code: "carModel", characteristicValue: "Веста" },
+    { code: "yearProduction", characteristicValue: 2018 }, { code: "mileage", characteristicValue: 50000 },
+    { code: "ownerName", characteristicValue: "hidden" },
+  ] }
   const loose = { id, lotDescription: `Автомобиль, VIN ${vin}`, characteristics: [{ code: "vin", characteristicValue: "JTDKBRFU503012345" }] }
   const conflicting = { ...matching, characteristics: [...matching.characteristics, ...loose.characteristics] }
   const query = { type: "vin", value: vin } as const
   const report = parseTorgiPublications({ content: [matching, loose, conflicting], totalElements: 3 }, query)
   assert.equal(report.length, 1)
   assert.equal(report[0].evidence?.href, `https://torgi.gov.ru/new/public/lots/lot/${id}`)
+  assert.equal(report[0].archivedPlate, plate)
+  assert.equal(report[0].vehicleName, "ЛАДА Веста · 2018")
+  assert.doesNotMatch(JSON.stringify(report), /hidden/)
   assert.equal(parseTorgiPublications({ content: [loose], totalElements: 1 }, query)[0].status, "not_checked")
   assert.equal(parseTorgiPublications({ content: [], totalElements: 0 }, query)[0].status, "empty")
   assert.equal(parseTorgiPublications({ content: [matching], totalElements: 0 }, query)[0].status, "unavailable")
@@ -252,7 +265,7 @@ test("an exact archived plate match is reported without resolving the current VI
   const conflict = { ...base, characteristics: [...base.characteristics, { code: "regNumber", characteristicValue: "А123ВС78" }] }
   const queries: string[] = []
   const report = await collectVehicleHistory(query, {
-    decode: async (identifier) => { queries.push(identifier); return vpic },
+    russianRecalls: async (identifier) => { queries.push(identifier); return noRecall(identifier) },
     registry: async (method) => {
       queries.push(method)
       return { success: 0, status: "not_found" }
@@ -266,7 +279,7 @@ test("an exact archived plate match is reported without resolving the current VI
   assert.equal(report.vin, null)
   assert.deepEqual(queries, ["gos2vin", vin, vin])
   assert.equal(report.archiveVinDetails?.vin, vin)
-  assert.deepEqual(report.archiveVinDetails?.checks.map(({ source }) => source), ["NHTSA vPIC", "Архив"])
+  assert.deepEqual(report.archiveVinDetails?.checks.map(({ source }) => source), ["Росстандарт", "Архив"])
   assert.equal(report.plateChecks?.length, 1)
   assert.equal(report.plateChecks?.[0].status, "found")
   assert.equal(report.plateChecks?.[0].archivedVin, vin)
@@ -280,7 +293,7 @@ test("conflicting or truncated archival candidates never start VIN checks", asyn
   for (const matches of [[check, { ...check, archivedVin: "WVWZZZ1JZ3W386752" }], [{ ...check, moreMatches: true as const }]]) {
     const queried: string[] = []
     const report = await collectVehicleHistory({ type: "plate", value: plate }, {
-      decode: async (value) => { queried.push(value); return vpic },
+      russianRecalls: async (value) => { queried.push(value); return noRecall(value) },
       platePublications: async () => matches,
     })
     assert.equal(report.archiveVinDetails, undefined)
@@ -374,7 +387,7 @@ test("keeps separate VIN clues and excludes conflicting VIN fields in a single l
 test("preserves partial reports when an archive fails or the registry budget is exhausted", async () => {
   const report = await collectVehicleHistory({ type: "plate", value: plate }, {
     registryPaused: true,
-    decode: async () => assert.fail("The report has no VIN"),
+    russianRecalls: async () => assert.fail("The report has no VIN"),
     platePublications: async () => { throw new Error("source timeout") },
   })
   assert.equal(report.vin, null)
@@ -386,17 +399,14 @@ test("preserves partial reports when an archive fails or the registry budget is 
 
 test("an official campaign block is recognized and failed/mismatched recall responses never become empty", async () => {
   const build = (html: string) => collectVehicleHistory({ type: "vin", value: vin }, {
-    decode: async () => ({ Results: [{ ...vpic.Results[0], ErrorCode: "6" }] }),
     russianRecalls: async () => html,
-    recalls: async () => assert.fail("Do not query recalls by an unconfirmed make/model/year"),
   })
   const found = await build('<div class="card view-revocamp">Кампания</div>')
-  assert.equal(found.sections.specs[1].status, "found")
-  assert.equal(found.sections.specs[2].status, "not_checked")
+  assert.equal(found.sections.specs[0].status, "found")
   const mismatch = await build("<p>VIN код X7TEST00000000001 не найден среди отзывных кампаний</p>")
-  assert.equal(mismatch.sections.specs[1].status, "unavailable")
+  assert.equal(mismatch.sections.specs[0].status, "unavailable")
   const blocked = await build("<html><title>Service unavailable</title></html>")
-  assert.equal(blocked.sections.specs[1].status, "unavailable")
+  assert.equal(blocked.sections.specs[0].status, "unavailable")
 })
 
 test("registry proxy routes validate schemes and preserve explicit default ports", () => {

@@ -7,12 +7,8 @@ const MAX_SOURCE_BYTES = 256 * 1024
 const PROVIDER = "AvtoVinCod"
 type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score"
 type JsonRecord = Record<string, unknown>
-type ModelIdentity = { make: string; model: string; modelYear: string }
 type HistorySources = {
-  decode: (vin: string) => Promise<unknown>
-  recalls?: (identity: ModelIdentity) => Promise<unknown>
   russianRecalls?: (vin: string) => Promise<string>
-  safetyRatings?: (identity: ModelIdentity) => Promise<HistoryCheck>
   publications?: (vin: string) => Promise<HistoryCheck[]>
   platePublications?: (plate: HistoryIdentifier) => Promise<HistoryCheck[]>
   taxiRegistry?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
@@ -67,14 +63,7 @@ async function readJson(url: URL, timeout: number, token?: string): Promise<unkn
 }
 
 export const vehicleHistorySources: HistorySources = {
-  decode: (vin) => readJson(new URL(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`), 9_000),
-  recalls(identity) {
-    const url = new URL("https://api.nhtsa.gov/recalls/recallsByVehicle")
-    url.search = new URLSearchParams(identity).toString()
-    return readJson(url, 7_000)
-  },
   russianRecalls: (vin) => readSource(new URL("https://easy.gost.ru/"), 8_000, undefined, new URLSearchParams({ vin })),
-  safetyRatings: nhtsaSafetyRatings,
 }
 
 export function historyRegistryEnabled() {
@@ -104,113 +93,7 @@ function unchecked(title: string, summary: string, source = "Источник н
   return { title, source, status: "not_checked", summary }
 }
 
-async function decodeVin(vin: string, sources: HistorySources): Promise<{ check: HistoryCheck; identity?: ModelIdentity }> {
-  const title = "Расшифровка VIN"
-  const source = "NHTSA vPIC"
-  try {
-    const { Results } = record(await sources.decode(vin))
-    const row = record(Array.isArray(Results) ? Results[0] : null)
-    if (row.VIN !== vin) return { check: unavailable(title, source) }
-    const keys = {
-      Make: "Марка", Model: "Модель", ModelYear: "Модельный год",
-      BodyClass: "Кузов", FuelTypePrimary: "Топливо", DisplacementL: "Объём двигателя, л", PlantCountry: "Страна сборки",
-    }
-    const fields = Object.entries(keys).flatMap(([key, label]) => {
-      const value = shortText(row[key])
-      const volume = key === "DisplacementL" ? Number(value) : NaN
-      if (Number.isFinite(volume) && volume > 0) {
-        return [{ label, value: new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(volume) }]
-      }
-      return value ? [{ label, value }] : []
-    })
-    if (!fields.length) return { check: { title, source, status: "empty", summary: "В каталоге vPIC нет характеристик для этого VIN." } }
-    const identity = { make: shortText(row.Make), model: shortText(row.Model), modelYear: shortText(row.ModelYear) }
-    const modelMatches = row.ErrorCode === "0" && identity.make && identity.model && /^\d{4}$/.test(identity.modelYear)
-    return {
-      identity: modelMatches ? identity : undefined,
-      check: {
-        title, source, status: "found", fields,
-        vehicleName: modelMatches ? `${identity.make} ${identity.model} · ${identity.modelYear}` : undefined,
-        summary: row.ErrorCode === "0" ? "Характеристики из каталога производителя." : "Расшифровка частичная. Сверьте характеристики с документами.",
-      },
-    }
-  } catch {
-    return { check: unavailable(title, source) }
-  }
-}
-
-const US_RECALLS = "Отзывные кампании по модели в США"
 const RU_RECALLS = "Отзывные кампании по VIN в России"
-const NCAP_TITLE = "Краш-тесты модели в США"
-
-async function nhtsaSafetyRatings(identity: ModelIdentity): Promise<HistoryCheck> {
-  const source = "NHTSA NCAP"
-  try {
-    const { make, model, modelYear } = identity
-    const path = [modelYear, make, model].map(encodeURIComponent)
-    const data = record(await readJson(new URL(`https://api.nhtsa.gov/SafetyRatings/modelyear/${path[0]}/make/${path[1]}/model/${path[2]}?format=json`), 5_000))
-    if (!Array.isArray(data.Results) || data.Count !== data.Results.length) return unavailable(NCAP_TITLE, source)
-    const samples = data.Results.map(record)
-    const fields = samples.slice(0, 3).flatMap((sample) => {
-      const value = shortText(sample.VehicleDescription)
-      return value ? [{ label: "Модификация из каталога", value }] : []
-    })
-    const evidence: NonNullable<HistoryCheck["evidence"]> = {
-      href: "https://www.nhtsa.gov/ratings", label: "Каталог краш-тестов NHTSA",
-    }
-    const variant = samples[0]
-    if (samples.length === 1 && count(variant.VehicleId) && variant.VehicleId > 0) {
-      const detail = record(await readJson(new URL(`https://api.nhtsa.gov/SafetyRatings/VehicleId/${variant.VehicleId}?format=json`), 5_000))
-      const item = record(Array.isArray(detail.Results) ? detail.Results[0] : null)
-      if (item.VehicleId !== variant.VehicleId) return unavailable(NCAP_TITLE, source)
-      const rating = shortText(item.OverallRating)
-      if (/^[1-5]$/.test(rating)) fields.push({ label: "Оценка испытанной модификации", value: `${rating} из 5` })
-      const photo = shortText(item.FrontCrashPicture)
-      if (/^https:\/\/static\.nhtsa\.gov\/crashTest\/images\/(?:[\w-]+\/)*[\w-]+\.jpe?g$/i.test(photo)) {
-        evidence.photo = { src: photo, caption: "Фото краш-теста NHTSA. На снимке испытательный автомобиль." }
-      }
-    }
-    return {
-      title: NCAP_TITLE, source, status: samples.length ? "found" : "empty", fields, evidence,
-      summary: samples.length
-        ? "Оценки относятся к испытанным модификациям американского рынка. Сверьте комплектацию в каталоге."
-        : "Для этого модельного года, марки и модели в каталоге NCAP нет результатов.",
-    }
-  } catch {
-    return unavailable(NCAP_TITLE, source)
-  }
-}
-
-async function modelRecalls(identity: ModelIdentity | undefined, recalls: NonNullable<HistorySources["recalls"]>): Promise<HistoryCheck> {
-  const source = "NHTSA Recalls"
-  if (!identity) return unchecked(US_RECALLS, "Для поиска нужно подтвердить марку, модель и модельный год.", source)
-  try {
-    const data = record(await recalls(identity))
-    if (!Array.isArray(data.results) || data.Count !== data.results.length) return unavailable(US_RECALLS, source)
-    const entries = data.results.map(record)
-    const same = (left: unknown, right: string) => shortText(left).toUpperCase() === right.toUpperCase()
-    if (entries.some((entry) => !same(entry.Make, identity.make) || !same(entry.Model, identity.model)
-      || !same(entry.ModelYear, identity.modelYear))) return unavailable(US_RECALLS, source)
-    const fields = [
-      { label: "Модель", value: `${identity.make} ${identity.model} · ${identity.modelYear}` },
-      { label: "Найдено кампаний", value: String(entries.length) },
-    ]
-    const shown = new Set<string>()
-    for (const entry of entries) {
-      const id = shortText(entry.NHTSACampaignNumber)
-      if (!/^[A-Z0-9-]{5,24}$/.test(id) || shown.has(id)) continue
-      fields.push({ label: id, value: shortText(entry.Component) || "Отзывная кампания" })
-      shown.add(id)
-      if (shown.size === 4) break
-    }
-    return {
-      title: US_RECALLS, source, fields, status: entries.length ? "found" : "empty",
-      summary: "Сведения по марке, модели и году для рынка США. Применимость к этому VIN и выполнение работ нужно проверять отдельно.",
-    }
-  } catch {
-    return unavailable(US_RECALLS, source)
-  }
-}
 
 async function russianRecallCheck(vin: string, recall: NonNullable<HistorySources["russianRecalls"]>): Promise<HistoryCheck> {
   const source = "Росстандарт"
@@ -231,22 +114,10 @@ async function russianRecallCheck(vin: string, recall: NonNullable<HistorySource
   }
 }
 
-async function technicalChecks(vin: string | null, sources: HistorySources) {
-  const noVin = "Для проверки нужен VIN из документов."
-  const specifications = vin ? decodeVin(vin, sources) : Promise.resolve({ check: unchecked("Расшифровка VIN", noVin, "NHTSA vPIC"), identity: undefined })
-  const recalls = sources.recalls
-  const safety = sources.safetyRatings
-  const [decoded, russian, us, ratings] = await Promise.all([
-    specifications,
-    sources.russianRecalls && (vin ? russianRecallCheck(vin, sources.russianRecalls) : unchecked(RU_RECALLS, noVin, "Росстандарт")),
-    recalls && specifications.then(({ identity }) => modelRecalls(identity, recalls)),
-    safety && specifications.then(({ identity }) => identity ? safety(identity) : unchecked(NCAP_TITLE, "Для поиска нужно подтвердить марку, модель и модельный год.", "NHTSA NCAP")),
-  ])
-  const checks = [decoded.check]
-  if (russian) checks.push(russian)
-  if (us) checks.push(us)
-  if (ratings) checks.push(ratings)
-  return checks
+async function technicalChecks(vin: string | null, sources: HistorySources): Promise<HistoryCheck[]> {
+  if (!sources.russianRecalls) return []
+  return [vin ? await russianRecallCheck(vin, sources.russianRecalls)
+    : unchecked(RU_RECALLS, "Для проверки нужен VIN из документов.", "Росстандарт")]
 }
 
 async function resolvePlate(plate: string, registry: NonNullable<HistorySources["registry"]>) {
@@ -344,24 +215,46 @@ async function courtChecks(query: HistoryIdentifier, courts: HistorySources["cou
   }
 }
 
-async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySources): Promise<HistoryReport["archiveVinDetails"]> {
+function archivedIdentifier(checks: HistoryCheck[], type: HistoryIdentifier["type"]) {
   if (checks.some((check) => check.moreMatches)) return undefined
   const candidates = new Set(checks.flatMap((check) => {
-    const identifier = parseHistoryIdentifier(check.archivedVin)
-    return check.status === "found" && identifier?.type === "vin" ? [identifier.value] : []
+    const identifier = parseHistoryIdentifier(type === "vin" ? check.archivedVin : check.archivedPlate)
+    return check.status === "found" && identifier?.type === type ? [identifier.value] : []
   }))
-  if (candidates.size !== 1) return undefined
-  const [vin] = candidates
+  return candidates.size === 1 ? [...candidates][0] : undefined
+}
+
+async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySources): Promise<HistoryReport["archiveVinDetails"]> {
+  const vin = archivedIdentifier(checks, "vin")
+  if (!vin) return undefined
   const [specs, publications, court] = await Promise.all([
     technicalChecks(vin, sources), publicationChecks(vin, sources.publications), courtChecks({ type: "vin", value: vin }, sources.courts),
   ])
   return { vin, checks: [...specs, ...publications, ...court] }
 }
 
+async function searchPlatePublications(plate: HistoryIdentifier, getPublications: HistorySources["platePublications"]) {
+  try {
+    return getPublications ? await getPublications(plate) : []
+  } catch {
+    return [unavailable("Публикации по госномеру", "Поиск публикаций")]
+  }
+}
+
+async function getArchivePlateDetails(checks: HistoryCheck[], vin: string, sources: HistorySources): Promise<HistoryReport["archivePlateDetails"]> {
+  const plate = archivedIdentifier(checks, "plate")
+  if (!plate) return undefined
+  const identifier = { type: "plate", value: plate } as const
+  const [publications, courts] = await Promise.all([
+    searchPlatePublications(identifier, sources.platePublications), courtChecks(identifier, sources.courts),
+  ])
+  return { plate, checks: [...publications.filter((check) => !check.archivedVin || check.archivedVin === vin), ...courts] }
+}
+
 export async function collectVehicleHistory(query: HistoryIdentifier, sources: HistorySources): Promise<HistoryReport> {
   const { registry, platePublications, taxiRegistry } = sources
   const plateChecks = query.type === "plate" && platePublications
-    ? Promise.resolve().then(() => platePublications(query)).catch(() => [unavailable("Публикации по госномеру", "Поиск публикаций")])
+    ? Promise.resolve().then(() => searchPlatePublications(query, platePublications))
     : undefined
   const taxiChecks = (identifier: HistoryIdentifier) => Promise.resolve().then(() => taxiRegistry?.(identifier) ?? [])
     .catch(() => [unavailable("История такси", "Региональный реестр легковых такси")])
@@ -390,17 +283,24 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   }
 
   const noVin = "Для проверки нужен VIN из документов."
-  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt] = await Promise.all([
+  const publicationsByVin = publicationChecks(vin, sources.publications)
+  const vinFollowUp = !vin ? Promise.all([plateChecks, taxiByInput])
+    .then(([publications, taxi]) => getArchiveVinDetails([...(publications ?? []), ...taxi], sources)) : undefined
+  const plateFollowUp = query.type === "vin" ? Promise.all([publicationsByVin, taxiByInput])
+    .then(([publications, taxi]) => getArchivePlateDetails([...publications, ...taxi], query.value, sources)) : undefined
+  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt, archiveVinDetails, archivePlateDetails] = await Promise.all([
     technicalChecks(vin, sources),
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("pledge", vin, registry) : unchecked(registryTitles.pledge, vin ? missingRegistry : noVin, "Реестр уведомлений ФНП"),
-    publicationChecks(vin, sources.publications),
+    publicationsByVin,
     plateChecks,
     taxiByInput,
     query.type === "plate" && vin ? taxiChecks({ type: "vin", value: vin }) : undefined,
     courtsByInput,
     query.type === "plate" && vin ? courtChecks({ type: "vin", value: vin }, sources.courts) : [],
+    vinFollowUp,
+    plateFollowUp,
   ])
   sections.specs.push(...specs)
   sections.listings.push(...publications)
@@ -408,6 +308,5 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   sections.traffic.push(accidents, restrictions, ...(confirmedTaxi ?? inputTaxi), ...vinCourt,
     ...inputCourt.filter(({ evidence }) => !evidence || !vinCourtLinks.has(evidence.href)))
   sections.finance.push(pledge, unchecked("Лизинг и обременения", vin ? "Автоматический доступ к сообщениям реестра пока недоступен." : noVin, "Федресурс"))
-  const archiveVinDetails = !vin ? await getArchiveVinDetails([...(plateResults ?? []), ...inputTaxi], sources) : undefined
-  return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails }
+  return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails, archivePlateDetails }
 }

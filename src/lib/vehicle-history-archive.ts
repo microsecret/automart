@@ -50,8 +50,8 @@ export function createVehicleArchive(payload: unknown) {
 
   return (query: HistoryIdentifier): HistoryCheck[] => {
     const seen = new Set<string>()
-    const matches = (records[query.type].get(query.value) ?? []).filter(({ url, vin }) => {
-      const key = query.type === "plate" ? `${url} ${vin ?? ""}` : url
+    const matches = (records[query.type].get(query.value) ?? []).filter(({ url, vin, plate }) => {
+      const key = `${url} ${(query.type === "plate" ? vin : plate) ?? ""}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
@@ -61,9 +61,11 @@ export function createVehicleArchive(payload: unknown) {
       summary: query.type === "plate" ? "Номер указан в архивной публикации. Текущая связь номера с VIN требует сверки."
         : "В архивной публикации найден этот VIN. Статус объявления и состояние автомобиля могли измениться.",
       archivedVin: query.type === "plate" ? row.vin : undefined,
+      archivedPlate: query.type === "vin" ? row.plate : undefined,
       fields: [
         { label: "Дата сохранения записи", value: row.indexedOn.split("-").reverse().join(".") },
         ...(query.type === "plate" && row.vin ? [{ label: "VIN из публикации", value: row.vin }] : []),
+        ...(query.type === "vin" && row.plate ? [{ label: "Госномер из публикации", value: row.plate }] : []),
       ],
       evidence: row.source === "alfaleasing" ? undefined : { href: row.url, label: "Архивная карточка" },
     }))

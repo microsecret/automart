@@ -29,14 +29,14 @@ function findInText(text: string, pattern: RegExp, label: RegExp, type: HistoryI
   return { values, labeled }
 }
 
-export function matchPublicVehicle(text: string, query: HistoryIdentifier): { archivedVin?: string } | null {
+export function matchPublicVehicle(text: string, query: HistoryIdentifier): { archivedVin?: string; archivedPlate?: string } | null {
   const plateMatches = findInText(text, plates, plateLabel, "plate")
   const vinMatches = findInText(text, vins, vinLabel, "vin")
   const match = query.type === "plate" ? plateMatches.labeled : vinMatches.labeled
   if (!match.has(query.value)) return null
-  if (query.type === "plate" && plateMatches.values.size === 1 && vinMatches.values.size === 1 && vinMatches.labeled.size === 1) {
-    const [archivedVin] = vinMatches.labeled
-    return { archivedVin }
+  if (plateMatches.values.size === 1 && vinMatches.values.size === 1) {
+    if (query.type === "plate" && vinMatches.labeled.size === 1) return { archivedVin: [...vinMatches.labeled][0] }
+    if (query.type === "vin" && plateMatches.labeled.size === 1) return { archivedPlate: [...plateMatches.labeled][0] }
   }
   return {}
 }

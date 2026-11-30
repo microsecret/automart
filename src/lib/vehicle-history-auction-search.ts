@@ -44,9 +44,10 @@ export function parseMetsSearch(html: string, query: HistoryIdentifier): History
     const vehicle = matchPublicVehicle(description, query)
     if (!vehicle) return []
     return [{
-      source, title: `Лот МЭТС ${id}`, status: "found", moreMatches, archivedVin: vehicle.archivedVin,
+      source, title: `Лот МЭТС ${id}`, status: "found", moreMatches, ...vehicle,
       summary: "В описании лота указан этот идентификатор. Карточка фиксирует публикацию на площадке.",
-      fields: vehicle.archivedVin ? [{ label: "VIN из описания лота", value: vehicle.archivedVin }] : undefined,
+      fields: vehicle.archivedVin ? [{ label: "VIN из описания лота", value: vehicle.archivedVin }]
+        : vehicle.archivedPlate ? [{ label: "Госномер из описания лота", value: vehicle.archivedPlate }] : undefined,
       evidence: { href: `https://m-ets.ru/${id}`, label: "Карточка лота" },
     }]
   })

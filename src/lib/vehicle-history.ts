@@ -10,12 +10,13 @@ export const historySections = {
 export type HistorySection = keyof typeof historySections
 export const historySectionIds = Object.keys(historySections) as HistorySection[]
 
-export type HistoryStatus = "found" | "empty" | "unavailable" | "not_checked"
+export type HistoryStatus = "found" | "empty" | "unavailable" | "not_checked" | "out_of_scope"
 export const historyStatusLabels: Record<HistoryStatus, string> = {
   found: "Есть сведения",
   empty: "Нет записей в источнике",
   unavailable: "Проверка не удалась",
   not_checked: "Не проверено",
+  out_of_scope: "Вне покрытия",
 }
 
 export type HistoryIdentifier = { type: "vin" | "plate"; value: string }
@@ -26,6 +27,8 @@ export type HistoryCheck = {
   summary: string
   vehicleName?: string
   archivedVin?: string
+  archivedPlate?: string
+  searchedBy?: HistoryIdentifier["type"]
   moreMatches?: true
   fields?: { label: string; value: string }[]
   evidence?: { href: string; label: string; photo?: { src: string; caption: string } }
@@ -37,6 +40,7 @@ export type HistoryReport = {
   demo?: boolean
   plateChecks?: HistoryCheck[]
   archiveVinDetails?: { vin: string; checks: HistoryCheck[] }
+  archivePlateDetails?: { plate: string; checks: HistoryCheck[] }
   sections: Record<HistorySection, HistoryCheck[]>
 }
 

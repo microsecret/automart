@@ -42,18 +42,35 @@ export function parseTorgiPublications(input: unknown, query: HistoryIdentifier)
     if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}T/.test(date)) {
       fields.push({ label: "Дата извещения", value: date.slice(0, 10).split("-").reverse().join(".") })
     }
-    let archivedVin: string | undefined
-    if (query.type === "plate") {
-      const facts = Array.isArray(row.characteristics) ? row.characteristics.map(record) : []
-      const vins = facts.filter(({ code }) => code === "vin").map(({ characteristicValue }) => parseHistoryIdentifier(characteristicValue))
-      const vin = vins[0]
-      if (vin?.type === "vin" && vins.every((value) => value?.value === vin.value)) {
-        archivedVin = vin.value
-        fields.push({ label: "VIN, указанный в извещении", value: archivedVin })
-      }
+    const facts = Array.isArray(row.characteristics) ? row.characteristics.map(record) : []
+    const property = (codes: string[], pattern: RegExp) => {
+      const values = new Set(facts.filter(({ code }) => typeof code === "string" && codes.includes(code))
+        .map(({ characteristicValue }) => typeof characteristicValue === "string" || typeof characteristicValue === "number"
+          ? String(characteristicValue).trim() : ""))
+      const [value] = values
+      return values.size === 1 && pattern.test(value) ? value : undefined
     }
+    const namePattern = /^[\p{L}\d][\p{L}\d .()/-]{0,47}$/u
+    const make = property(["carMarka", "busMarka"], namePattern)
+    const model = property(["carModel", "busModel"], namePattern)
+    const year = property(["yearProduction"], /^(?:19|20)\d{2}$/)
+    const mileage = property(["mileage"], /^\d{1,7}$/)
+    if (make) fields.push({ label: "Марка из извещения", value: make })
+    if (model) fields.push({ label: "Модель из извещения", value: model })
+    if (year) fields.push({ label: "Год выпуска из извещения", value: year })
+    if (mileage) fields.push({ label: "Пробег из извещения", value: `${Number(mileage).toLocaleString("ru-RU")} км` })
+    const relatedType = query.type === "plate" ? "vin" : "plate"
+    const candidates = facts.filter(({ code }) => code === (relatedType === "vin" ? "vin" : "regNumber"))
+      .map(({ characteristicValue }) => parseHistoryIdentifier(characteristicValue))
+    const related = candidates[0]
+    const paired = related?.type === relatedType && candidates.every((value) => value?.type === relatedType && value.value === related.value)
+      ? related : undefined
+    if (paired) fields.push({ label: paired.type === "vin" ? "VIN, указанный в извещении" : "Госномер из извещения", value: paired.value })
     return {
-      title: `Лот государственных торгов ${row.id}`, source, status: "found", fields, archivedVin,
+      title: `Лот государственных торгов ${row.id}`, source, status: "found", fields,
+      vehicleName: make && model && year ? `${make} ${model} · ${year}` : undefined,
+      archivedVin: paired?.type === "vin" ? paired.value : undefined,
+      archivedPlate: paired?.type === "plate" ? paired.value : undefined,
       moreMatches,
       summary: query.type === "vin"
         ? "Структурированное поле VIN совпало в публичном извещении. Карточка фиксирует публикацию лота."
