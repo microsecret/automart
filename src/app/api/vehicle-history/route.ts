@@ -5,6 +5,7 @@ import { parseHistoryIdentifier } from "@/lib/vehicle-history"
 import { collectVehicleHistory, configuredHistorySources, vehicleHistorySources } from "@/lib/vehicle-history-server"
 import { findPlatePublications, findVehiclePublications } from "@/lib/vehicle-history-publications"
 import { findTaxiRegistry } from "@/lib/vehicle-history-taxi"
+import { searchMoscowCourtActs } from "@/lib/vehicle-history-courts"
 
 export const runtime = "nodejs"
 export const maxDuration = 55
@@ -56,7 +57,10 @@ export async function POST(request: Request) {
   if (!ipLimit.success) return reply({ error: "Слишком много запросов. Попробуйте позже." }, 429, rateLimitHeaders(ipLimit))
   const query = await readIdentifier(request)
   if (!query) return reply({ error: "Введите VIN из 17 символов или российский госномер легкового автомобиля." }, 400)
-  const publicSources = { publications: findVehiclePublications, platePublications: findPlatePublications, taxiRegistry: findTaxiRegistry }
+  const publicSources = {
+    publications: findVehiclePublications, platePublications: findPlatePublications,
+    taxiRegistry: findTaxiRegistry, courts: searchMoscowCourtActs,
+  }
   const sources = { ...configuredHistorySources(), ...publicSources }
 
   if (activeUsers.has(auth.userId) || activeUsers.size >= 4) {

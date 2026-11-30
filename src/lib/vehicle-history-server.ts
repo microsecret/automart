@@ -16,6 +16,7 @@ type HistorySources = {
   publications?: (vin: string) => Promise<HistoryCheck[]>
   platePublications?: (plate: HistoryIdentifier) => Promise<HistoryCheck[]>
   taxiRegistry?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
+  courts?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
   registry?: (method: ProviderMethod, identifier: string) => Promise<unknown>
   registryPaused?: boolean
 }
@@ -335,6 +336,14 @@ async function publicationChecks(vin: string | null, getPublications: HistorySou
   return [unchecked("Публичные карточки по VIN", vin ? "Каталог публикаций недоступен." : "Для проверки нужен VIN из документов.", "LeWheel")]
 }
 
+async function courtChecks(query: HistoryIdentifier, courts: HistorySources["courts"]): Promise<HistoryCheck[]> {
+  try {
+    return courts ? await courts(query) : []
+  } catch {
+    return [unavailable("Упоминания в судебных актах", "Суды общей юрисдикции Москвы")]
+  }
+}
+
 async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySources): Promise<HistoryReport["archiveVinDetails"]> {
   if (checks.some((check) => check.moreMatches)) return undefined
   const candidates = new Set(checks.flatMap((check) => {
@@ -343,8 +352,10 @@ async function getArchiveVinDetails(checks: HistoryCheck[], sources: HistorySour
   }))
   if (candidates.size !== 1) return undefined
   const [vin] = candidates
-  const [specs, publications] = await Promise.all([technicalChecks(vin, sources), publicationChecks(vin, sources.publications)])
-  return { vin, checks: [...specs, ...publications] }
+  const [specs, publications, court] = await Promise.all([
+    technicalChecks(vin, sources), publicationChecks(vin, sources.publications), courtChecks({ type: "vin", value: vin }, sources.courts),
+  ])
+  return { vin, checks: [...specs, ...publications, ...court] }
 }
 
 export async function collectVehicleHistory(query: HistoryIdentifier, sources: HistorySources): Promise<HistoryReport> {
@@ -355,6 +366,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   const taxiChecks = (identifier: HistoryIdentifier) => Promise.resolve().then(() => taxiRegistry?.(identifier) ?? [])
     .catch(() => [unavailable("История такси", "Региональный реестр легковых такси")])
   const taxiByInput = taxiChecks(query)
+  const courtsByInput = courtChecks(query, sources.courts)
   const missingRegistry = sources.registryPaused
     ? "Дневной лимит этого источника исчерпан."
     : "Автоматический доступ к этому источнику пока недоступен."
@@ -378,7 +390,7 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   }
 
   const noVin = "Для проверки нужен VIN из документов."
-  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi] = await Promise.all([
+  const [specs, accidents, restrictions, pledge, publications, plateResults, inputTaxi, confirmedTaxi, inputCourt, vinCourt] = await Promise.all([
     technicalChecks(vin, sources),
     vin && registry ? checkRegistry("accidents", vin, registry) : unchecked(registryTitles.accidents, vin ? missingRegistry : noVin),
     vin && registry ? checkRegistry("score", vin, registry) : unchecked(registryTitles.score, vin ? missingRegistry : noVin),
@@ -387,10 +399,14 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     plateChecks,
     taxiByInput,
     query.type === "plate" && vin ? taxiChecks({ type: "vin", value: vin }) : undefined,
+    courtsByInput,
+    query.type === "plate" && vin ? courtChecks({ type: "vin", value: vin }, sources.courts) : [],
   ])
   sections.specs.push(...specs)
   sections.listings.push(...publications)
-  sections.traffic.push(accidents, restrictions, ...(confirmedTaxi ?? inputTaxi))
+  const vinCourtLinks = new Set(vinCourt.map(({ evidence }) => evidence?.href))
+  sections.traffic.push(accidents, restrictions, ...(confirmedTaxi ?? inputTaxi), ...vinCourt,
+    ...inputCourt.filter(({ evidence }) => !evidence || !vinCourtLinks.has(evidence.href)))
   sections.finance.push(pledge, unchecked("Лизинг и обременения", vin ? "Автоматический доступ к сообщениям реестра пока недоступен." : noVin, "Федресурс"))
   const archiveVinDetails = !vin ? await getArchiveVinDetails([...(plateResults ?? []), ...inputTaxi], sources) : undefined
   return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails }

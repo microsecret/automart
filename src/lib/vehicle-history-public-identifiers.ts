@@ -40,3 +40,11 @@ export function matchPublicVehicle(text: string, query: HistoryIdentifier): { ar
   }
   return {}
 }
+
+export function mentionsVehicleIdentifier(text: string, query: HistoryIdentifier): boolean {
+  const pattern = query.type === "plate" ? plates : vins
+  for (const match of text.matchAll(pattern)) {
+    if (parseHistoryIdentifier(match[0])?.value === query.value) return true
+  }
+  return false
+}

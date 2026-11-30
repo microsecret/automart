@@ -16,12 +16,49 @@ import { parseMetsSearch } from "../src/lib/vehicle-history-auction-search.ts"
 import { matchPublicVehicle, plateSearchKeys } from "../src/lib/vehicle-history-public-identifiers.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { createTaxiRegistry } from "../src/lib/vehicle-history-taxi.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseMoscowCourtSearch } from "../src/lib/vehicle-history-courts.ts"
 
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const vpic = { Results: [{
   VIN: vin, Make: "HONDA", Model: "Accord", ModelYear: "2003", DisplacementL: "2.998832712", ErrorCode: "0", ownerName: "hidden",
 }] }
+
+test("court hits require the complete identifier and expose only date and document link", () => {
+  const query = { type: "plate", value: plate } as const
+  const doc = "/mgs/cases/docs/content/107a3dde-fad1-4212-a12b-cab3030ef121"
+  const document = { url: doc, date: { snippetText: "2020-02-03" }, snippet: { snippetText: "Указан <span>А</span>123<span>ВС</span>&nbsp;77. Имя и сумма скрыты." } }
+  const { matches } = parseMoscowCourtSearch({ success: true, total: "1", message: [{ actDocuments: [document, document, {
+    ...document, url: "https://other.invalid/act",
+  }] }] }, query)
+  assert.equal(matches.length, 1)
+  assert.equal(matches[0].evidence?.href, `https://mos-gorsud.ru${doc}`)
+  assert.deepEqual(matches[0].fields, [{ label: "Дата акта", value: "03.02.2020" }])
+  assert.ok(!JSON.stringify(matches).includes("скрыты"))
+  assert.equal(matches[0].archivedVin, undefined)
+  const fuzzy = parseMoscowCourtSearch({ success: true, total: "1", message: [{ actDocuments: [{
+    ...document, snippet: { snippetText: "А123ВС770 и А123ВС отдельно, число 77" },
+  }] }] }, query)
+  assert.equal(fuzzy.total, 1)
+  assert.deepEqual(fuzzy.matches, [])
+  assert.throws(() => parseMoscowCourtSearch({ success: false, total: 0, message: [] }, query), /Invalid court search response/)
+})
+
+test("checks court documents by plate and by resolved VIN and deduplicates the stronger match", async () => {
+  const input = { type: "plate", value: plate } as const
+  const called: string[] = []
+  const report = await collectVehicleHistory(input, {
+    decode: async () => vpic,
+    registry: async (method) => method === "gos2vin" ? { success: 1, licensePlate: plate, vin } : {},
+    courts: async (query) => {
+      called.push(query.type)
+      return [{ title: "Акт", source: "Суды Москвы", status: "found", summary: query.type, evidence: { href: "https://example.invalid/act", label: "Акт" } }]
+    },
+  })
+  assert.deepEqual(called, ["plate", "vin"])
+  assert.deepEqual(report.sections.traffic.filter((check) => check.title === "Акт").map((check) => check.summary), ["vin"])
+})
 
 test("enriches a plate from a dated taxi record and never publishes unrelated fields", async () => {
   const findTaxi = createTaxiRegistry({ snapshotOn: "2026-11-01", records: [{
