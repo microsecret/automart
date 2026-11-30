@@ -183,11 +183,34 @@ async function checkRegistry(method: keyof typeof registryTitles, vin: string, r
     if (record(data.query).vin !== vin) return unavailable(title, source)
     if (method === "pledge") {
       if (!count(data.found) || !count(data.active_count) || data.active_count > data.found) return unavailable(title, source)
+      const fields = [{ label: "Всего уведомлений", value: String(data.found) }, { label: "Действующих залогов", value: String(data.active_count) }]
+      if (Array.isArray(data.records) && data.records.length <= data.found &&
+        data.records.filter((entry) => record(entry).status === "active").length <= data.active_count &&
+        data.records.filter((entry) => record(entry).status === "terminated").length <= data.found - data.active_count) {
+        const dateLabel = (date: string) => date.split("-").reverse().join(".")
+        const seen = new Set<string>()
+        for (const item of data.records.slice(0, 12)) {
+          const entry = record(item)
+          const number = entry.number
+          const registered = vehicleHistoryIsoDate(entry.register_date)
+          const start = vehicleHistoryIsoDate(entry.start_date)
+          const end = vehicleHistoryIsoDate(entry.end_date)
+          if (typeof number !== "string" || !/^\d{4}-(?:\d{1,12}-){2}\d{1,12}$/.test(number) || seen.has(number) ||
+            !registered || (entry.status !== "active" && entry.status !== "terminated") ||
+            (entry.status === "active" && entry.end_date !== null) || (entry.status === "terminated" && (!end || end < (start ?? registered)))) continue
+          seen.add(number)
+          const details = [entry.status === "active" ? "Действует" : "Прекращён", "уведомление от " + dateLabel(registered)]
+          if (start) details.push("начало по реестру " + dateLabel(start))
+          if (end) details.push("прекращён " + dateLabel(end))
+          fields.push({ label: `ФНП № ${number}`, value: details.join(" · ") })
+          if (seen.size >= 5) break
+        }
+      }
       return {
         title, source, status: data.found > 0 ? "found" : "empty",
         summary: "Сведения относятся к реестру уведомлений о залоге. Наличие кредита проверяется отдельно.",
         evidence: pledgeEvidence,
-        fields: [{ label: "Всего уведомлений", value: String(data.found) }, { label: "Действующих залогов", value: String(data.active_count) }],
+        fields,
       }
     }
     if (data.notInArchive === true) return unavailable(title, source, "По этому VIN в архиве нет предыдущей проверки.")
@@ -285,18 +308,17 @@ async function insuranceHistory(vin: string | null, sources: HistorySources): Pr
   }]
 }
 
-function archivedVin(checks: HistoryCheck[]) {
-  if (checks.some((check) => check.moreMatches)) return undefined
-  const candidates = new Set(checks.flatMap((check) => {
+function archivedVins(checks: HistoryCheck[]) {
+  return new Set(checks.flatMap((check) => {
     const identifier = parseHistoryIdentifier(check.archivedVin)
     return check.status === "found" && identifier?.type === "vin" ? [identifier.value] : []
   }))
-  return candidates.size === 1 ? [...candidates][0] : undefined
 }
 
 function startArchiveVinChecks(checks: HistoryCheck[], sources: HistorySources, initialPlate?: string) {
-  const vin = archivedVin(checks)
-  if (!vin) return undefined
+  const candidates = archivedVins(checks)
+  if (candidates.size !== 1 || checks.some((check) => check.moreMatches)) return undefined
+  const [vin] = candidates
   const identifier = { type: "vin", value: vin } as const
   const registry = sources.registry
   const publications = publicationChecks(vin, sources.publications)
@@ -315,9 +337,9 @@ function startArchiveVinChecks(checks: HistoryCheck[], sources: HistorySources, 
     vin, checks: [
       ...archivedChecks([periods, registration].filter((check): check is HistoryCheck => Boolean(check)), "identity", identifier),
       ...archivedChecks(specs, "specs", identifier), ...archivedChecks(lots, "listings", identifier),
-      ...archivedChecks([...risks, ...court, ...taxiRecords], "traffic", identifier),
+      ...archivedChecks([...risks, ...court.filter(({ category }) => category !== "insurance_dispute"), ...taxiRecords], "traffic", identifier),
       ...archivedChecks(pledge ? [pledge, ...finance] : finance, "finance", identifier),
-      ...archivedChecks(policies, "insurance", identifier),
+      ...archivedChecks([...policies, ...court.filter(({ category }) => category === "insurance_dispute")], "insurance", identifier),
     ],
   }))
   return { details, nextPlates }
@@ -349,7 +371,7 @@ async function getArchivePlateDetails(
   const observedDates = [...dates.values()]
   if (!dates.size || dates.size > 1 && (observedDates.includes("") || new Set(observedDates).size !== dates.size)) return undefined
   const [plate, ...additionalPlates] = [...dates].sort(([, a], [, b]) => b.localeCompare(a)).slice(0, 2).map(([value]) => value)
-  const compatible = (check: HistoryCheck) => !check.archivedVin || check.archivedVin === vin
+  const compatible = (check: HistoryCheck) => check.status === "found" && !check.moreMatches && check.archivedVin === vin
   const related = await Promise.all([plate, ...additionalPlates].map(async (value) => {
     const identifier = { type: "plate", value } as const
     const [publications, courts, taxi] = await Promise.all([
@@ -358,7 +380,8 @@ async function getArchivePlateDetails(
     ])
     return [
       ...archivedChecks(publications.filter(compatible), "listings", identifier),
-      ...archivedChecks([...courts, ...taxi].filter(compatible), "traffic", identifier),
+      ...archivedChecks([...courts.filter(({ category }) => category !== "insurance_dispute"), ...taxi].filter(compatible), "traffic", identifier),
+      ...archivedChecks(courts.filter((check) => check.category === "insurance_dispute" && compatible(check)), "insurance", identifier),
     ]
   }))
   return { plate, ...(additionalPlates.length ? { additionalPlates } : {}), checks: related.flat() }
@@ -420,8 +443,15 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
     insuranceHistory(vin, sources),
     publicRegistration(vin, sources),
   ])
+  const plateEvidence = [...(plateResults ?? []), ...inputTaxi, ...inputCourt]
+  const candidates = initialPlate ? archivedVins(plateEvidence) : new Set<string>()
+  const plateConflict = candidates.size > 1 || Boolean(vin && [...candidates].some((candidate) => candidate !== vin))
+  const linkedVin = vin ?? archiveVinDetails?.vin
+  const markPlateScope = (check: HistoryCheck): HistoryCheck => check.status === "found" &&
+    (linkedVin ? check.archivedVin !== linkedVin || check.moreMatches : plateConflict)
+    ? { ...check, matchScope: "plate" } : check
   if (archiveVinDetails) {
-    const origin = [...(plateResults ?? []), ...inputTaxi, ...inputCourt]
+    const origin = plateEvidence
       .find((check) => check.status === "found" && check.archivedVin === archiveVinDetails.vin)
     if (origin) sections.identity.push({
       title: "VIN в записи по госномеру",
@@ -437,15 +467,21 @@ export async function collectVehicleHistory(query: HistoryIdentifier, sources: H
   }
   if (snapshot?.status === "found" && registration.status === "not_checked") sections.identity.push(snapshot)
   else sections.identity.push(registration, ...(snapshot ? [snapshot] : []))
-  sections.insurance.push(...policies, unchecked("Страховые случаи и выплаты", "Для проверки нужен источник страховых событий по этому автомобилю. Сведения о полисе покрывают только страхование."))
+  const directCourt = initialPlate ? vinCourt : inputCourt
+  const directCourtLinks = new Set(directCourt.flatMap(({ evidence }) => evidence ? [evidence.href] : []))
+  const extraCourt = initialPlate ? inputCourt.filter(({ evidence }) => !evidence || !directCourtLinks.has(evidence.href)).map(markPlateScope) : []
+  const disputes = [...directCourt, ...extraCourt].filter((check) => check.category === "insurance_dispute" && Boolean(vin) && !check.matchScope)
+  const disputeSet = new Set(disputes)
+  sections.insurance.push(...policies, ...disputes, unchecked("Страховые случаи и выплаты", "Автоматический доступ к подтверждённой истории страховых событий и выплат пока недоступен.", "НСИС"))
   sections.specs.push(...specs)
   sections.listings.push(...publications)
-  const vinCourtLinks = new Set(vinCourt.map(({ evidence }) => evidence?.href))
   const taxiResults = confirmedTaxi ? [...confirmedTaxi, ...inputTaxi.filter((candidate) => candidate.status === "found" &&
-    !confirmedTaxi.some((check) => check.status === "found" && check.source === candidate.source && check.title === candidate.title))] : inputTaxi
-  sections.traffic.push(accidents, restrictions, ...taxiResults, ...vinCourt,
-    ...inputCourt.filter(({ evidence }) => !evidence || !vinCourtLinks.has(evidence.href)))
+    !confirmedTaxi.some((check) => check.status === "found" && check.source === candidate.source && check.title === candidate.title)).map(markPlateScope)]
+    : initialPlate ? inputTaxi.map(markPlateScope) : inputTaxi
+  sections.traffic.push(accidents, restrictions, ...taxiResults,
+    ...[...directCourt, ...extraCourt].filter((check) => !disputeSet.has(check)))
   sections.finance.push({ ...pledge, evidence: pledgeEvidence },
     unchecked("Лизинг и обременения", "Автоматический доступ к сообщениям реестра пока недоступен.", "Федресурс"), ...finance)
-  return { query, vin, checkedAt: new Date().toISOString(), sections, plateChecks: plateResults, archiveVinDetails, archivePlateDetails }
+  return { query, vin, checkedAt: new Date().toISOString(), sections, plateConflict: plateConflict ? true : undefined,
+    plateChecks: plateResults?.map(markPlateScope), archiveVinDetails, archivePlateDetails }
 }

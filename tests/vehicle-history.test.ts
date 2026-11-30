@@ -171,6 +171,37 @@ test("links to the Federal Notary Chamber and ignores provider demo records", as
   assert.equal(report.sections.traffic[0].status, "unavailable")
 })
 
+test("shows pledge registration and end dates without exposing persons or contradictory detail", async () => {
+  const vin = "XTA21043000001234"
+  const notice = { number: "2023-011-584944-137", status: "terminated", register_date: "2023-07-29", start_date: "2023-07-28",
+    end_date: "2025-09-30", pledgors: [{ name: "hidden name" }], pledgees: [{ name: "hidden address" }] }
+  const get = async (active: number) => (await collectVehicleHistory({ type: "vin", value: vin }, {
+    registry: async () => ({ success: 1, query: { vin }, found: 1, active_count: active, records: [notice] }),
+  })).sections.finance[0]
+  const confirmed = await get(0)
+  assert.deepEqual(confirmed.fields?.at(-1), { label: "ФНП № 2023-011-584944-137",
+    value: "Прекращён · уведомление от 29.07.2023 · начало по реестру 28.07.2023 · прекращён 30.09.2025" })
+  assert.doesNotMatch(JSON.stringify(confirmed), /hidden/)
+  assert.equal((await get(1)).fields?.length, 2)
+})
+
+test("puts an exact VIN in an insurance dispute with no inferred payment or personal data", async () => {
+  const query = { type: "vin", value: "XTA21043000001234" } as const
+  const doc = { href: "https://mos-gorsud.ru/rs/test/cases/docs/content/12345678-1234-1234-1234-123456789012", date: "20.09.2025", snippet: "" }
+  const paragraphs = [`Транспортное средство, VIN ${query.value}.`,
+    "Рассмотрев дело по иску Скрытого к страховщику о взыскании страхового возмещения.",
+    "Истец просил взыскать 185 000 рублей."]
+  assert.equal(verifyCourtDocument(doc, paragraphs, query, false)?.category, undefined)
+  assert.equal(verifyCourtDocument(doc, paragraphs, { type: "vin", value: "XTA21043000001235" }), null)
+  const found = verifyCourtDocument(doc, paragraphs, query)
+  assert.equal(found?.category, "insurance_dispute")
+  const report = await collectVehicleHistory(query, { courts: async () => found ? [found] : [] })
+  assert.ok(report.sections.insurance.some((check) => check.category === "insurance_dispute"))
+  assert.equal(historyHighlights(report).find(({ title }) => title === "Страховые случаи и выплаты")?.status, "not_checked")
+  assert.equal(historyHighlights(report).find(({ title }) => title === "Полисы ОСАГО")?.status, "not_checked")
+  assert.doesNotMatch(JSON.stringify(report), /185 000|Скрытого/)
+})
+
 test("preserves photographs and seller mileage by plate without merging records for a different VIN", async () => {
   const vin = "XTA21043000001234"
   const entry = {
@@ -332,7 +363,8 @@ test("checks an archival plate discovered by VIN without pivoting to a different
       calls.push("plate")
       return [{ ...listing, archivedVin: original }, { ...listing, archivedVin: unrelated }]
     },
-    courts: async ({ type }) => [{ ...listing, title: `Суды по ${type}` }],
+    courts: async ({ type }) => [{ ...listing, title: `Суды по ${type}`, ...(type === "plate" ? { archivedVin: original } : {}) },
+      ...(type === "plate" ? [{ ...listing, title: "Судебный акт только по номеру" }] : [])],
   })
   assert.deepEqual(calls, ["VIN", "plate"])
   assert.equal(report.vin, original)
@@ -559,7 +591,8 @@ test("walks initial plate, discovered VIN and another plate exactly once and sho
       order.push(input.value)
       return input.value === plate
         ? [{ title: "Лот", source: "Торги", status: "found", summary: "Лот с VIN", archivedVin: vin }]
-        : [{ title: "Прежнее объявление", source: "Архив", status: "found", summary: "Совпадение" }]
+        : [{ title: "Прежнее объявление", source: "Архив", status: "found", summary: "Совпадение", archivedVin: vin },
+          { title: "Только номер", source: "Архив", status: "found", summary: "Совпадение номера" }]
     },
     publications: async (value) => {
       order.push(value)
@@ -574,6 +607,22 @@ test("walks initial plate, discovered VIN and another plate exactly once and sho
   assert.equal(report.archivePlateDetails?.plate, older)
   assert.equal(report.sections.identity.find(({ title }) => title === "VIN в записи по госномеру")?.source, "Торги")
   assert.equal(reportSectionChecks(report, "listings").find((check) => check.title === "Прежнее объявление")?.archiveIdentifier?.value, older)
+  assert.ok(!reportSectionChecks(report, "listings").some((check) => check.title === "Только номер"))
+})
+
+test("does not combine mileage, photos or insurance when the same plate appears with different VINs", async () => {
+  const oldVin = "WVWZZZ1JZ3W386752"
+  const publication = { title: "Лот", status: "found", source: "Архив", summary: "Совпадение",
+    mileage: { kind: "archive", km: 134_000 } } as const
+  const report = await collectVehicleHistory({ type: "plate", value: plate }, {
+    platePublications: async () => [{ ...publication, archivedVin: oldVin }, { ...publication, archivedVin: vin }],
+    courts: async () => [{ ...publication, category: "insurance_dispute", archivedVin: oldVin }],
+  })
+  assert.equal(report.plateConflict, true)
+  assert.ok(report.plateChecks?.every(({ matchScope }) => matchScope === "plate"))
+  assert.deepEqual(reportVehicleEvidence(report), { mileage: [], photos: [] })
+  assert.ok(!report.sections.insurance.some(({ category }) => category === "insurance_dispute"))
+  assert.equal(report.archiveVinDetails, undefined)
 })
 
 test("follows separately dated plates in parallel while a slow VIN check runs", async () => {

@@ -40,7 +40,8 @@ export type HistoryCheck = {
   archivedVin?: string
   archivedPlate?: string
   searchedBy?: HistoryIdentifier["type"]
-  category?: "taxi"
+  category?: "taxi" | "insurance_dispute"
+  matchScope?: "plate"
   archiveSection?: HistorySection
   archiveIdentifier?: HistoryIdentifier
   moreMatches?: true
@@ -55,6 +56,7 @@ export type HistoryReport = {
   query: HistoryIdentifier
   vin: string | null
   checkedAt: string | null
+  plateConflict?: true
   demo?: boolean
   plateChecks?: HistoryCheck[]
   archiveVinDetails?: { vin: string; checks: HistoryCheck[] }
@@ -84,6 +86,9 @@ export function sectionStatus(checks: HistoryCheck[]): HistoryStatus {
 
 export function historySectionLabel(checks: HistoryCheck[]): string {
   const status = sectionStatus(checks)
+  if (status === "found" && checks.filter((check) => check.status === "found").every((check) => check.matchScope === "plate")) {
+    return "Совпадения по госномеру"
+  }
   if (status === "found" && checks.filter((check) => check.status === "found").every((check) => check.archiveIdentifier)) {
     return "По архивным данным"
   }
@@ -131,7 +136,8 @@ export const historyMileageLabels = {
 
 export function reportVehicleEvidence(report: HistoryReport) {
   const linkedVin = report.vin ?? report.archiveVinDetails?.vin
-  const plateRows = (report.plateChecks ?? []).filter((check) => !linkedVin || check.archivedVin === linkedVin)
+  if (!linkedVin && report.plateConflict) return { mileage: [], photos: [] }
+  const plateRows = (report.plateChecks ?? []).filter((check) => !check.matchScope && (!linkedVin || check.archivedVin === linkedVin))
   const checks = [
     ...(report.vin ? report.sections.listings : []),
     ...(report.archiveVinDetails?.checks.filter(({ archiveSection }) => archiveSection === "listings") ?? []),
@@ -170,7 +176,7 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
     return { title, section, status, value, note: check?.source }
   }
   const publications = reportSectionChecks(report, "listings").filter((check) => check.status === "found" &&
-    (!check.archivedVin || !report.vin || check.archivedVin === report.vin))
+    !check.matchScope && (!check.archivedVin || !report.vin || check.archivedVin === report.vin))
   const primaryOrPublished = (section: HistorySection, title: string) => {
     const checks = reportSectionChecks(report, section).filter((check) => check.title === title)
     return checks.find(({ status }) => status === "found") ?? checks[0]
@@ -181,12 +187,14 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
   }
   const registration = primaryOrPublished("identity", "Периоды регистрации")
   const traffic = reportSectionChecks(report, "traffic")
-  const taxiChecks = traffic.filter((check) => check.category === "taxi" && (!report.vin ||
+  const taxiChecks = traffic.filter((check) => check.category === "taxi" && !check.matchScope && (!report.vin ||
     check.status !== "found" || check.searchedBy === "vin" || check.archivedVin === report.vin))
   const taxi = taxiChecks.find(({ status }) => status === "found")
   const taxiStatus = sectionStatus(taxiChecks.filter(({ status }) => status !== "out_of_scope"))
-  const policyChecks = reportSectionChecks(report, "insurance").filter(({ title }) => title !== "Страховые случаи и выплаты")
+  const insuranceChecks = reportSectionChecks(report, "insurance")
+  const policyChecks = insuranceChecks.filter(({ title, category }) => title !== "Страховые случаи и выплаты" && category !== "insurance_dispute")
   const policy = policyChecks.find(({ status }) => status === "found") ?? policyChecks[0]
+  const dispute = insuranceChecks.find(({ status, category }) => status === "found" && category === "insurance_dispute")
   const publicationStatus = publications.length ? "found" : sectionStatus(reportSectionChecks(report, "listings")
     .filter(({ status }) => status !== "found"))
   const archive = report.archiveVinDetails?.checks.filter(({ status }) => status === "found") ?? []
@@ -222,6 +230,7 @@ export function historyHighlights(report: HistoryReport): HistoryHighlight[] {
     },
     risk("Полисы ОСАГО", "insurance", policy),
     risk("Страховые случаи и выплаты", "insurance", primaryOrPublished("insurance", "Страховые случаи и выплаты")),
+    ...(dispute ? [{ ...risk("Судебные споры о возмещении", "insurance", dispute), value: "Есть судебный акт" }] : []),
     {
       title: "История объявлений и торгов", section: "listings", status: publicationStatus,
       value: publications.length ? "Есть совпавшие публикации" : historyStatusLabels[publicationStatus],

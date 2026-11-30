@@ -42,12 +42,12 @@ function reportName(report: HistoryReport) {
     if (vehicle.archiveIdentifier) return vehicle.vehicleName + " (по найденному VIN)"
     return vehicle.observedOn ? vehicle.vehicleName + " (из выписки)" : vehicle.vehicleName
   }
-  const publications = report.vin ? reportSectionChecks(report, "listings").filter((check) => !check.archivedVin || check.archivedVin === report.vin)
+  const publications = report.vin ? reportSectionChecks(report, "listings").filter((check) => !check.matchScope && (!check.archivedVin || check.archivedVin === report.vin))
     : report.archiveVinDetails?.checks ?? []
   const fromListings = new Set(publications.flatMap((check) =>
     check.status === "found" && check.vehicleName ? [check.vehicleName] : []))
   if (fromListings.size === 1) return `${[...fromListings][0]} (из публикации)`
-  const fromTaxi = new Set(report.sections.traffic.flatMap((check) => check.status === "found" &&
+  const fromTaxi = new Set(report.sections.traffic.flatMap((check) => check.status === "found" && !check.matchScope &&
     check.category === "taxi" && check.vehicleName && (!report.vin || check.searchedBy === "vin" || check.archivedVin === report.vin)
     ? [check.vehicleName] : []))
   return fromTaxi.size === 1 ? `${[...fromTaxi][0]} (из реестра такси)` : undefined
@@ -61,6 +61,7 @@ function CheckDetails({ check }: { check: HistoryCheck }) {
       </span>
       <h3>{check.title}</h3>
       <p>{check.summary}</p>
+      {check.matchScope === "plate" && <p className={styles.archiveProvenance}>Совпадение только по госномеру. Связь с проверяемым автомобилем не подтверждена.</p>}
       {check.archiveIdentifier && <p className={styles.archiveProvenance}>
         По {check.archiveIdentifier.type === "vin" ? "VIN из публикации" : "госномеру из публикации"} <b>{check.archiveIdentifier.value}</b>
       </p>}
@@ -228,6 +229,7 @@ function ReportPrint({ report }: { report: HistoryReport }) {
         <p>{reportTime(report)}</p>
       </header>
       {report.demo && <p className={styles.printNote}>Демонстрация с вымышленными данными.</p>}
+      {report.plateConflict && <p className={styles.printNote}>В записях по этому госномеру встречаются разные VIN.</p>}
       <ReportHighlights highlights={historyHighlights(report)} titleId="history-print-highlights" />
       <VehicleEvidence report={report} print />
       <RegistrationTimeline report={report} print />
@@ -321,11 +323,14 @@ export default function HistoryCheckPage() {
         const firstMatch = (["identity", "traffic", "finance", "insurance", "listings", "specs"] as const)
           .find((section) => sectionStatus(reportSectionChecks(next, section)) === "found")
         setActive(firstMatch ?? "identity")
-        setIssue({ kind: "plate", message: next.archiveVinDetails
+        setIssue({ kind: "plate", message: next.plateConflict
+          ? "В записях по этому госномеру встречаются разные VIN. Введите VIN из документов, чтобы проверить нужный автомобиль."
+          : next.archiveVinDetails
           ? "В открытых источниках найден VIN. Результаты дополнительных проверок есть в разделах отчёта."
           : "Подключённые источники не подтвердили полный VIN для этого госномера." })
       } else {
         setActive(sectionStatus(next.sections.traffic) === "not_checked" ? "specs" : "traffic")
+        if (next.plateConflict) setIssue({ kind: "plate", message: "В архивных записях по госномеру есть другой VIN. Основной отчёт собран по VIN, который вернул источник идентификации." })
       }
     } catch (caught) {
       const useVin = caught instanceof ApiClientError && caught.payload && typeof caught.payload === "object"

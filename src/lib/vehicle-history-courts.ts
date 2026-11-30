@@ -22,6 +22,7 @@ const adjacentFields = [
   new RegExp("(?<![\\p{L}\\p{N}])" + plateField.source + fieldSeparator.source + vinField.source, "giu"),
   new RegExp("(?<![\\p{L}\\p{N}])" + vinField.source + fieldSeparator.source + plateField.source, "giu"),
 ]
+const insuranceDisputePattern = /(?<!\p{L})(?:по иску|с иском|исковое заявление|иск)\s[^.!?]{0,260}?(?:о взыскании|о выплате)\s+страхового\s+возмещения/iu
 type CourtDocument = { href: string; date?: string; snippet: string }
 
 function record(data: unknown): Record<string, unknown> {
@@ -60,7 +61,12 @@ export function verifyCourtDocument(document: CourtDocument, paragraphs: string[
       }
     }
   }
-  return courtMention(document, query, fullDocument, candidates)
+  const check = courtMention(document, query, fullDocument, candidates)
+  if (!paragraphs.some((text) => insuranceDisputePattern.test(text))) return check
+  return {
+    ...check, title: "Упоминание в споре о страховом возмещении", category: "insurance_dispute",
+    summary: `В тексте опубликованного акта указан ${query.type === "vin" ? "VIN" : "госномер"}. Документ касается спора о страховом возмещении. Факт и размер выплаты по этой записи не установлены.`,
+  }
 }
 
 export function parseMoscowCourtSearch(data: unknown, query: HistoryIdentifier) {
