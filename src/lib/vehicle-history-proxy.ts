@@ -53,7 +53,7 @@ export function createRegistryProxyPool(routes: string[], now = Date.now) {
 import { execFile } from "node:child_process"
 
 
-type ProxyScope = "registry" | "torgi" | "mets" | "moscow-courts"
+type ProxyScope = "registry" | "torgi" | "mets" | "atc" | "moscow-courts"
 const pools = new Map<ProxyScope, { key: string; request: ReturnType<typeof createRegistryProxyPool> | null }>()
 
 export function configuredHistoryProxy(scope: ProxyScope) {
