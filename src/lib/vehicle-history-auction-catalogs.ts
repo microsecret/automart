@@ -60,7 +60,7 @@ export async function searchFabrikantAuctions(query: HistoryIdentifier): Promise
   const url = new URL("https://www.fabrikant.ru/procedure/search/sales")
   url.searchParams.set("query", query.value)
   try {
-    return parseFabrikantSearch(await readHistoryCurlHtml(url, 8_000, null), query)
+    return parseFabrikantSearch(await readHistoryCurlHtml(url, 8_000, "fabrikant"), query)
   } catch {
     return status(fabrikant, query, "unavailable")
   }
@@ -90,7 +90,7 @@ export async function searchRtsAuctions(query: HistoryIdentifier): Promise<Histo
   const url = new URL("https://it2-gateway.rts-tender.ru/api/v2/Lots/grid/search")
   url.search = new URLSearchParams({ Offset: "0", Size: String(count) }).toString()
   try {
-    return parseRtsSearch(await readHistoryCurlJson(url, 8_000, null, {
+    return parseRtsSearch(await readHistoryCurlJson(url, 8_000, "rts", {
       jsonBody: { lotOrTradeNameOrNumberOrDescription: query.value },
     }), query)
   } catch {

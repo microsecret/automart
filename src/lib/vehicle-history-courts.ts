@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process"
 import { resolve } from "node:path"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { configuredHistoryProxy, readHistoryCurlBytes, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
+import { readHistoryCurlBytes, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { mentionsVehicleIdentifier, plateSearchKeys } from "./vehicle-history-public-identifiers.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -104,7 +104,7 @@ export function parseMoscowCourtSearch(data: unknown, query: HistoryIdentifier) 
 async function readCourtParagraphs(document: CourtDocument, deadline: number): Promise<string[]> {
   const remaining = deadline - Date.now() - 1_200
   if (remaining < 500) throw new Error("Court document deadline exceeded")
-  const bytes = await readHistoryCurlBytes(new URL(document.href), Math.min(5_000, remaining), null, {
+  const bytes = await readHistoryCurlBytes(new URL(document.href), Math.min(5_000, remaining), "moscow-courts", {
     accept: "application/octet-stream", maxBytes: 384 * 1024,
   })
   const python = process.platform === "win32" ? "python.exe" : "/usr/bin/python3"
@@ -126,7 +126,6 @@ async function readCourtParagraphs(document: CourtDocument, deadline: number): P
 
 export async function searchMoscowCourtActs(query: HistoryIdentifier): Promise<HistoryCheck[]> {
   try {
-    const pool = configuredHistoryProxy("moscow-courts")
     const phrases = [query.value]
     if (query.type === "plate") {
       phrases.push(query.value.replace(/^(.)(\d{3})(..)(\d{2,3})$/, "$1 $2 $3 $4"))
@@ -137,8 +136,7 @@ export async function searchMoscowCourtActs(query: HistoryIdentifier): Promise<H
     const searches = await Promise.allSettled(phrases.map(async (phrase) => {
       const url = new URL("/search.php", origin)
       url.search = new URLSearchParams({ q: phrase, limit: String(resultLimit), offset: "0" }).toString()
-      const data = pool ? await pool(5_000, (proxy, timeout) => readHistoryCurlJson(url, timeout, proxy, {}))
-        : await readHistoryCurlJson(url, 5_000, null, {})
+      const data = await readHistoryCurlJson(url, 5_000, "moscow-courts")
       return parseMoscowCourtSearch(data, query)
     }))
     const answered = searches.flatMap((result) => result.status === "fulfilled" ? [result.value] : [])

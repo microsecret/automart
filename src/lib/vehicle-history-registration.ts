@@ -3,7 +3,7 @@ import { parseHistoryIdentifier, type HistoryCheck, type HistoryRegistrationPeri
 
 const insurerSource = "История ОСАГО через AvtoVinCod"
 export const registrationSource = "История регистрации через AvtoVinCod"
-export const nsisEvidence = { href: "https://nsis.ru/products/osago/", label: "Проверить полис на сайте НСИС" }
+export const nsisEvidence = { href: "https://nsis.ru/products/osago/check/", label: "Проверить полис на сайте НСИС" }
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}

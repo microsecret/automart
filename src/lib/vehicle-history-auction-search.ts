@@ -1,5 +1,5 @@
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { configuredHistoryProxy, readHistoryCurlHtml } from "./vehicle-history-proxy.ts"
+import { readHistoryCurlHtml } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { matchPublicVehicle } from "./vehicle-history-public-identifiers.ts"
 import type { HistoryCheck, HistoryIdentifier } from "./vehicle-history"
@@ -63,9 +63,7 @@ export async function searchMetsAuctions(query: HistoryIdentifier): Promise<Hist
   if (/[+/]/.test(key)) return [failed()]
   url.searchParams.set("q", key)
   try {
-    const pool = configuredHistoryProxy("mets")
-    const html = pool ? await pool(timeout, (proxy, remaining) => readHistoryCurlHtml(url, remaining, proxy))
-      : await readHistoryCurlHtml(url, timeout, null)
+    const html = await readHistoryCurlHtml(url, timeout, "mets")
     return parseMetsSearch(html, query)
   } catch {
     return [failed()]

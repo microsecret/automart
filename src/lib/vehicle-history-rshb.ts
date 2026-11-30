@@ -55,7 +55,7 @@ export async function searchRshbProperty(vin: string): Promise<HistoryCheck[]> {
   url.search = new URLSearchParams({ "filters.header": vin, "filters.categoryId": "1", page: "0", size: "5" }).toString()
   try {
     const caPath = process.env.VEHICLE_HISTORY_RSHB_CA?.trim() || undefined
-    return parseRshbListings(await readHistoryCurlJson(url, 6_000, null, { caPath }), vin)
+    return parseRshbListings(await readHistoryCurlJson(url, 6_000, "rshb", { caPath }), vin)
   } catch {
     return unavailable()
   }

@@ -1,19 +1,21 @@
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { historyRiskTitles as registryTitles, parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier, type HistoryReport, type HistorySection } from "./vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { configuredHistoryProxy, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
+import { readHistoryCurlHtml, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { nsisEvidence, parseVehiclePolicies, parseVehicleRegistration, registrationSource, vehicleHistoryIsoDate } from "./vehicle-history-registration.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { findRegistrationSnapshot } from "./vehicle-history-registration-archive.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { findTypeApprovals, typeApprovalSource, typeApprovalTitle } from "./vehicle-history-otts.ts"
 
-const MAX_SOURCE_BYTES = 256 * 1024
 const PROVIDER = "AvtoVinCod"
 const pledgeEvidence = { href: "https://www.reestr-zalogov.ru/state/index", label: "Проверить VIN в реестре ФНП" }
 type ProviderMethod = "gos2vin" | "accidents" | "pledge" | "score" | "vin" | "osago-history"
 type JsonRecord = Record<string, unknown>
 type HistorySources = {
   russianRecalls?: (vin: string) => Promise<string>
+  typeApprovals?: (vin: string) => Promise<HistoryCheck>
   publications?: (vin: string) => Promise<HistoryCheck[]>
   platePublications?: (plate: HistoryIdentifier) => Promise<HistoryCheck[]>
   taxiRegistry?: (query: HistoryIdentifier) => Promise<HistoryCheck[]>
@@ -38,41 +40,9 @@ function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 }
 
-async function readSource(url: URL, timeout: number, token?: string, form?: URLSearchParams): Promise<string> {
-  const response = await fetch(url, {
-    method: form ? "POST" : "GET",
-    body: form,
-    headers: { Accept: form ? "text/html" : "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(timeout),
-  })
-  if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    throw new Error("Source request failed")
-  }
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > MAX_SOURCE_BYTES) {
-      await reader.cancel()
-      throw new Error("Source response exceeds limit")
-    }
-    chunks.push(value)
-  }
-  return Buffer.concat(chunks).toString("utf8")
-}
-
-async function readJson(url: URL, timeout: number, token?: string): Promise<unknown> {
-  return JSON.parse(await readSource(url, timeout, token))
-}
-
 export const vehicleHistorySources: HistorySources = {
-  russianRecalls: (vin) => readSource(new URL("https://easy.gost.ru/"), 8_000, undefined, new URLSearchParams({ vin })),
+  russianRecalls: (vin) => readHistoryCurlHtml(new URL("https://easy.gost.ru/"), 8_000, "rosstandart", undefined, new URLSearchParams({ vin })),
+  typeApprovals: findTypeApprovals,
   publicRegistration: findRegistrationSnapshot,
 }
 
@@ -94,8 +64,7 @@ export function configuredHistorySources(): HistorySources {
       const methodTimeout = method === "gos2vin" ? 21_000 : method === "vin" ? 16_000 : method === "osago-history" ? 46_000 : 27_000
       const timeout = Math.min(methodTimeout, deadline - Date.now())
       if (timeout < 500) return Promise.reject(new Error("Vehicle registry deadline exceeded"))
-      const pool = configuredHistoryProxy("registry")
-      return pool ? pool(timeout, (proxy, remaining) => readHistoryCurlJson(url, remaining, proxy, { token })) : readJson(url, timeout, token)
+      return readHistoryCurlJson(url, timeout, "registry", { token })
     },
   }
 }
@@ -129,10 +98,12 @@ async function russianRecallCheck(vin: string, recall: NonNullable<HistorySource
   }
 }
 
-async function technicalChecks(vin: string | null, sources: HistorySources): Promise<HistoryCheck[]> {
-  if (!sources.russianRecalls) return []
-  return [vin ? await russianRecallCheck(vin, sources.russianRecalls)
-    : unchecked(RU_RECALLS, "Для проверки нужен VIN из документов.", "Росстандарт")]
+function technicalChecks(vin: string | null, { russianRecalls, typeApprovals }: HistorySources): Promise<HistoryCheck[]> {
+  const missingVin = "Для проверки нужен VIN из документов."
+  return Promise.all([
+    ...(russianRecalls ? [vin ? russianRecallCheck(vin, russianRecalls) : unchecked(RU_RECALLS, missingVin, "Росстандарт")] : []),
+    ...(typeApprovals ? [vin ? typeApprovals(vin) : unchecked(typeApprovalTitle, missingVin, typeApprovalSource)] : []),
+  ])
 }
 
 async function resolvePlate(plate: string, registry: NonNullable<HistorySources["registry"]>) {

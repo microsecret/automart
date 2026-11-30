@@ -1,5 +1,5 @@
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { configuredHistoryProxy, readHistoryCurlJson } from "./vehicle-history-proxy.ts"
+import { readHistoryCurlJson } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseHistoryIdentifier, type HistoryCheck, type HistoryIdentifier } from "./vehicle-history.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -89,10 +89,7 @@ export async function findTorgiPublications(query: HistoryIdentifier): Promise<H
   try {
     const url = new URL("https://torgi.gov.ru/new/api/public/lotcards/search")
     url.search = new URLSearchParams({ text: query.value, size: "6" }).toString()
-    const pool = configuredHistoryProxy("torgi")
-    const options = { caPath: certificatePath, maxBytes }
-    const payload = pool ? await pool(9_000, (proxy, remaining) => readHistoryCurlJson(url, remaining, proxy, options))
-      : await readHistoryCurlJson(url, 9_000, null, options)
+    const payload = await readHistoryCurlJson(url, 9_000, "torgi", { caPath: certificatePath, maxBytes })
     return parseTorgiPublications(payload, query)
   } catch {
     return [unavailable()]

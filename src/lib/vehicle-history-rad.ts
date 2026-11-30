@@ -73,7 +73,7 @@ export async function searchRadAuctions(query: HistoryIdentifier): Promise<Histo
   url.searchParams.set("query", query.value)
   url.searchParams.set("limit", String(resultLimit))
   try {
-    return parseRadSearch(await readHistoryCurlJson(url, 8_000, null, { maxBytes: 384 * 1024 }), query)
+    return parseRadSearch(await readHistoryCurlJson(url, 8_000, "rad", { maxBytes: 384 * 1024 }), query)
   } catch {
     return [unavailable(query)]
   }

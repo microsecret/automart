@@ -41,12 +41,12 @@ export async function searchVtbLeasing(vin: string): Promise<HistoryCheck[]> {
   try {
     const url = new URL("/search/", origin)
     url.searchParams.set("q", vin)
-    const { links, empty } = parseVtbLeasingSearch(await readHistoryCurlHtml(url, 5_000, null), vin)
+    const { links, empty } = parseVtbLeasingSearch(await readHistoryCurlHtml(url, 5_000, "vtb"), vin)
     if (empty) return [{
       title, source, status: "empty", searchedBy: "vin", summary: "В текущей витрине не найдено публикаций по этому VIN.",
     }]
     const cards = await Promise.allSettled(links.map(async (href): Promise<HistoryCheck | null> =>
-      vtbLeasingCardMatches(await readHistoryCurlHtml(new URL(href), 5_000, null), vin) ? {
+      vtbLeasingCardMatches(await readHistoryCurlHtml(new URL(href), 5_000, "vtb"), vin) ? {
         title: "Автомобиль в витрине ВТБ Лизинга", source, status: "found", searchedBy: "vin",
         summary: "Полный VIN указан в публичной карточке продажи ВТБ Лизинга. Статус договора лизинга нужно сверять отдельно.",
         evidence: { href, label: "Карточка автомобиля" },

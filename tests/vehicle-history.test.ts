@@ -5,7 +5,9 @@ import { historyDemo, historyHighlights, historySectionLabel, parseHistoryIdenti
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { collectVehicleHistory } from "../src/lib/vehicle-history-server.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { createRegistryProxyPool, parseRegistryProxies, registryConnectionFailed, RegistryConnectionError } from "../src/lib/vehicle-history-proxy.ts"
+import { createRegistryProxyPool, parseRegistryProxies, readHistoryCurlJson, registryConnectionFailed, RegistryConnectionError } from "../src/lib/vehicle-history-proxy.ts"
+// @ts-expect-error Node's strip-types test runner requires the explicit extension.
+import { parseTypeApprovals } from "../src/lib/vehicle-history-otts.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { parseTorgiPublications } from "../src/lib/vehicle-history-torgi.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
@@ -36,6 +38,47 @@ import { parseRadSearch } from "../src/lib/vehicle-history-rad.ts"
 const vin = "1HGCM82633A004352"
 const plate = "А123ВС77"
 const noRecall = (value: string) => `<p>VIN код ${value} не найден среди отзывных кампаний</p>`
+
+test("external history requests require an explicitly configured proxy", async () => {
+  const keys = ["VEHICLE_HISTORY_REGISTRY_PROXIES", "VEHICLE_HISTORY_REGISTRY_PROXY"]
+  const saved = keys.map((key) => process.env[key])
+  keys.forEach((key) => { delete process.env[key] })
+  try {
+    await assert.rejects(readHistoryCurlJson(new URL("https://example.invalid"), 1_000, "registry"), {
+      message: "Vehicle history proxy is not configured",
+    })
+  } finally {
+    keys.forEach((key, index) => {
+      if (saved[index] !== undefined) process.env[key] = saved[index]
+    })
+  }
+})
+
+test("type approvals match factory masks without treating them as a vehicle identity", () => {
+  const row = (cells: string[]) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`
+  const table = (body: string) => `<table data-column-table="otts_columns">${row(["", "", "", "", "", "", "", "VIN-код"])}${body}</table>`
+  const approval = (number: string, category: string, masks: string) =>
+    row([`${number} LADA`, "LADA VESTA", "GF", category, "", "", masks, "", "", ""])
+  const number = "ТС RU E-RU.МТ02.00245"
+  const vestaVin = "XTAGFL110R0773739"
+  const result = parseTypeApprovals(table(
+    approval(number, "M1 / 5", "XTAGFL1?0????????") +
+    approval(number, "M1 / 4", "XTAGFL??0????????, XWWGFL??0????????") +
+    approval(`${number}.Р5`, "M1 / 5", "XTAGFL??0????????") +
+    approval(`${number}.Р6`, "M1 / 5", "XTAGFL??1????????"),
+  ), vestaVin)
+  assert.equal(result.status, "found")
+  assert.equal(result.archivedVin, undefined)
+  assert.equal(result.vehicleName, undefined)
+  assert.deepEqual(result.fields, [
+    { label: "ОТТС", value: number },
+    { label: "ОТТС · категория и экокласс M1 / 5", value: `${number}.Р5` },
+  ])
+  assert.equal(parseTypeApprovals(table(approval(number, "M1 / 5", "XTAGFL??1????????")), vestaVin).status, "empty")
+  assert.equal(parseTypeApprovals(table(row(["По вашему запросу ничего не найдено. Измените параметры поиска."])), vestaVin).status, "empty")
+  assert.equal(parseTypeApprovals(table(approval("Нераспознанная запись", "", "XTAGFL??0????????")), vestaVin).status, "unavailable")
+  assert.equal(parseTypeApprovals("<h1>Service unavailable</h1>", vestaVin).status, "unavailable")
+})
 
 test("registration snapshots require exact VIN and expose dates and owner types only", async () => {
   const periods = [{ from: "2021-06-01", to: "2023-04-10", personType: "Юридическое лицо", name: "private name" }]

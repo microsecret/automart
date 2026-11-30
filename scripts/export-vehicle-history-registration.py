@@ -3,10 +3,11 @@
 import argparse
 from datetime import date
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 from urllib.parse import unquote
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import pymupdf
 
@@ -31,9 +32,19 @@ PERIOD = re.compile(r"[сc]\s+(\d{2}\.\d{2}\.\d{4})\s+по\s+(\d{2}\.\d{2}\.\d{4
 MAX_BYTES = 12 * 1024 * 1024
 
 
-class NoRedirects(HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, msg, headers, newurl):
-        return None
+def download_attachment(href, proxy):
+    config = f"url = {json.dumps(href)}\nproxy = {json.dumps(proxy)}\n"
+    result = subprocess.run(
+        ["curl.exe" if os.name == "nt" else "curl", "--disable", "--config", "-", "--silent", "--fail",
+         "--proto", "=https", "--noproxy", "", "--max-time", "15", "--connect-timeout", "5",
+         "--max-filesize", str(MAX_BYTES), "--header", "Accept: application/pdf",
+         "--write-out", "\n%{http_code}"],
+        input=config.encode(), capture_output=True, timeout=16,
+    )
+    body, separator, status = result.stdout.rpartition(b"\n")
+    if result.returncode or not separator or not re.fullmatch(rb"2\d\d", status):
+        raise ValueError("Could not read the public PDF through the configured proxy")
+    return body
 
 
 def iso_russian(value):
@@ -147,13 +158,14 @@ def main():
     parser.add_argument("urls", nargs="+")
     paths = parser.parse_args()
     entries = []
-    opener = build_opener(NoRedirects())
+    proxy = os.getenv("VEHICLE_HISTORY_IMPORT_PROXY", "").strip()
+    if not re.fullmatch(r"(?:https?|socks5h?)://[^\s/?#]+:\d+/?", proxy):
+        parser.error("Set VEHICLE_HISTORY_IMPORT_PROXY to an HTTP CONNECT or SOCKS5 proxy")
     for href in dict.fromkeys(paths.urls):
         url_pattern = NIS_INSPECTION_URL if paths.inspection else URL
         if not url_pattern.fullmatch(href) or any(c in unquote(href.rsplit("/", 1)[1]) for c in "/\\"):
             raise ValueError("Use a supported public auction attachment URL")
-        with opener.open(Request(href, headers={"Accept": "application/pdf"}), timeout=15) as response:
-            raw = response.read(MAX_BYTES + 1)
+        raw = download_attachment(href, proxy)
         if len(raw) > MAX_BYTES or not raw.startswith(b"%PDF-"):
             raise ValueError("Attachment is not a supported PDF")
         entries.append(inspection(raw, href) if paths.inspection else snapshot(raw, href))

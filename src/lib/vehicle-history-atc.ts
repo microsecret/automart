@@ -1,5 +1,5 @@
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
-import { configuredHistoryProxy, readHistoryCurlHtml } from "./vehicle-history-proxy.ts"
+import { readHistoryCurlHtml } from "./vehicle-history-proxy.ts"
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { matchPublicVehicle } from "./vehicle-history-public-identifiers.ts"
 import type { HistoryCheck, HistoryIdentifier } from "./vehicle-history"
@@ -61,9 +61,7 @@ export function parseAtcSearch(html: string, query: HistoryIdentifier): HistoryC
 export async function searchAtcAuctions(query: HistoryIdentifier): Promise<HistoryCheck[]> {
   try {
     const url = atcSearchUrl(query)
-    const pool = configuredHistoryProxy("atc")
-    const html = pool ? await pool(12_000, (proxy, remaining) => readHistoryCurlHtml(url, remaining, proxy, "windows-1251"))
-      : await readHistoryCurlHtml(url, 12_000, null, "windows-1251")
+    const html = await readHistoryCurlHtml(url, 12_000, "atc", "windows-1251")
     return parseAtcSearch(html, query)
   } catch {
     return [unavailable()]
