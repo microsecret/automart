@@ -22,6 +22,10 @@ const registries = {
     sourceUrl: "https://mindortrans.tatarstan.ru/reestr-vidannih-razresheniy.htm", codes: ["16", "116", "716"],
     pathSetting: "VEHICLE_HISTORY_TAXI_TATARSTAN_PATH",
   },
+  crimea: {
+    source: "Реестр Минтранса Крыма", title: "Реестр легковых такси Крыма",
+    sourceUrl: "https://taxi.mtrans.rk.gov.ru/", codes: ["82", "182"], pathSetting: "VEHICLE_HISTORY_TAXI_CRIMEA_PATH",
+  },
 }
 type TaxiRegion = keyof typeof registries
 const maxBytes = 18 * 1024 * 1024

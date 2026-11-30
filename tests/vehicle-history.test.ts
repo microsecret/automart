@@ -667,6 +667,16 @@ test("regional snapshots recognize a Bashkortostan plate without confusing issui
   assert.equal(find({ type: "plate", value: "А123ВС48" })[0].status, "out_of_scope")
 })
 
+test("Crimea taxi snapshot links both identifiers even when the plate was issued outside the region", () => {
+  const plate = "В456ОР102"
+  const search = createTaxiRegistry({ region: "crimea", snapshotOn: "2026-11-30", records: [
+    { number: "820001", plate, vin, addedOn: "2026-11-15" },
+  ] }, "crimea")
+  assert.equal(search({ type: "plate", value: plate })[0].archivedVin, vin)
+  assert.equal(search({ type: "vin", value: vin })[0].archivedPlate, plate)
+  assert.equal(search({ type: "plate", value: "Н633АА102" })[0].status, "out_of_scope")
+})
+
 test("queries the public archive by exact plate and VIN without exposing raw listing fields", () => {
   const row = { source: "sberbank_ast", url: "https://utp.sberbank-ast.ru/Catalog/NBT/GoodsView/1/2/3/4", vin, plate, indexedOn: "2026-09-01", lot_name: "hidden" }
   const lookup = createVehicleArchive([
