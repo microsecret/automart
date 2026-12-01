@@ -32,6 +32,10 @@ export default function AdminWorkspaceNavigation({ canManageUsers = true }: Admi
   const pathname = usePathname() || ""
   const sections = canManageUsers ? ADMIN_SECTIONS : ADMIN_SECTIONS.filter((section) => section.href === "/moderation")
   const { data } = useSWR<{ unread: number }>(canManageUsers ? supportUnreadUrl : null, fetchJson, { refreshInterval: 15_000 })
+  const unread = data?.unread ?? 0
+  const unreadLabel = `Поддержка, непрочитанных обращений: ${unread}`
+  const unreadHref = "/admin/support?status=UNREAD"
+  const unreadBadge = <Badge size="xs" color="orange" autoContrast radius="sm" aria-hidden="true">{unread > 99 ? "99+" : unread}</Badge>
 
   return (
     <Paper withBorder radius="md" p="xs" mb="sm" className="admin-workspace-navigation" aria-label="Разделы администрирования">
@@ -43,6 +47,22 @@ export default function AdminWorkspaceNavigation({ canManageUsers = true }: Admi
             <Text size="xs" c="dimmed">Все ключевые очереди — в один переход</Text>
           </Stack>
         </Group>
+        {canManageUsers && unread > 0 && (
+          <Button
+            component={Link}
+            href={unreadHref}
+            aria-label={unreadLabel}
+            aria-current={pathname.startsWith("/admin/support") ? "page" : undefined}
+            hiddenFrom="sm"
+            variant="light"
+            color="orange"
+            size="xs"
+            leftSection={<IconHeadset size={15} />}
+            rightSection={unreadBadge}
+          >
+            Поддержка
+          </Button>
+        )}
       </Group>
       {/* Полоса прокрутки видима на телефоне.
 
@@ -55,21 +75,22 @@ export default function AdminWorkspaceNavigation({ canManageUsers = true }: Admi
           {sections.map((section) => {
             const Icon = section.icon
             const active = section.match(pathname)
-            const unread = section.href === "/admin/support" ? (data?.unread ?? 0) : 0
+            const hasUnread = section.href === "/admin/support" && unread > 0
             return (
               <Button
                 key={section.href}
                 component={Link}
-                href={unread > 0 ? "/admin/support?status=UNREAD" : section.href}
+                href={hasUnread ? unreadHref : section.href}
                 variant={active ? "filled" : "subtle"}
                 color={active ? "indigo" : "gray"}
                 className="admin-workspace-navigation__item"
                 data-active={active || undefined}
                 size="xs"
                 leftSection={<Icon size={15} />}
-                rightSection={unread > 0 ? <Badge size="xs" color="orange" autoContrast radius="sm" aria-hidden="true">{unread > 99 ? "99+" : unread}</Badge> : undefined}
-                aria-label={unread > 0 ? `Поддержка, непрочитанных обращений: ${unread}` : undefined}
+                rightSection={hasUnread ? unreadBadge : undefined}
+                aria-label={hasUnread ? unreadLabel : undefined}
                 aria-current={active ? "page" : undefined}
+                visibleFrom={hasUnread ? "sm" : undefined}
               >
                 {section.label}
               </Button>

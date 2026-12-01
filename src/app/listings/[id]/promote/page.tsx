@@ -36,6 +36,7 @@ export default function PromotePage() {
 
   const selectedOption = CHAT_PROMOTION_OPTIONS.find((o) => o.id === selected)
   const readyCheckout = miniAppCheckout?.tariffId === selected ? miniAppCheckout : null
+  const paymentConfirmed = checkState === "activated" || checkState === "review_required"
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search)
@@ -170,10 +171,12 @@ export default function PromotePage() {
         </Group>
 
         {paymentStatus === "success" && (
-          <Paper radius="md" p="md" withBorder style={{ background: "var(--market-success-surface)", borderColor: "var(--market-success-line)" }}>
+          <Paper radius="md" p="md" withBorder style={paymentConfirmed ? {
+            background: "var(--market-success-surface)", borderColor: "var(--market-success-line)",
+          } : undefined}>
             <Group gap="sm">
-              <IconCheck size={20} color="#059669" />
-              <Text size="sm" c="var(--market-success-text)">
+              {paymentConfirmed ? <IconCheck size={20} color="#059669" /> : <IconCreditCard size={20} />}
+              <Text size="sm" c={paymentConfirmed ? "var(--market-success-text)" : undefined}>
                 {checkState === "activated"
                   ? "Оплата прошла, продвижение включено."
                   : checkState === "review_required"
@@ -250,7 +253,7 @@ export default function PromotePage() {
       </Stack>
 
       {/* Модалка оплаты */}
-      <Modal opened={modalOpen} onClose={() => { if (!submitting.current) setModalOpen(false) }} title="Оплата продвижения" centered size="sm">
+      <Modal opened={modalOpen} onClose={() => { if (!submitting.current) setModalOpen(false) }} title="Оплата продвижения" centered size="sm" zIndex={600}>
           <Stack gap="md">
             {selectedOption && (
               <>
