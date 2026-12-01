@@ -2,8 +2,9 @@
 
 export const dynamic = "force-dynamic"
 
-import { useEffect, useMemo, useState } from "react"
-import useSWR from "swr"
+import { useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
+import useSWR, { useSWRConfig } from "swr"
 import {
   ActionIcon,
   Alert,
@@ -18,7 +19,6 @@ import {
   Loader,
   Paper,
   ScrollArea,
-  SegmentedControl,
   Select,
   Stack,
   Text,
@@ -47,6 +47,7 @@ import { SUPPORT_PLATFORM_SHORT } from "@/lib/support-platform"
 import { fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import { AsyncErrorState } from "@/components/ui/AsyncStates"
 import { formatAdminDateTimeShort } from "@/lib/admin-datetime"
+import { supportUnreadUrl } from "@/lib/support-inbox"
 
 type TicketListItem = {
   id: string
@@ -92,10 +93,11 @@ type TicketDetail = TicketListItem & {
   messages: TicketMessage[]
 }
 
-type TicketDetailResponse = { ticket: TicketDetail }
+type TicketDetailResponse = { ticket: TicketDetail; markedRead?: boolean }
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "Все" },
+  { value: "UNREAD", label: "Непрочитанные" },
   { value: "WAITING_OPERATOR", label: "Ждут ответа" },
   { value: "IN_PROGRESS", label: "В работе" },
   { value: "OPEN", label: "Помощник" },
@@ -141,13 +143,23 @@ function contactLabel(ticket: TicketListItem | TicketDetail) {
 }
 
 export default function AdminSupportPage() {
-  const [status, setStatus] = useState("WAITING_OPERATOR")
+  const searchParams = useSearchParams()
+  const requestedStatus = searchParams.get("status")
+  const status = STATUS_OPTIONS.find((option) => option.value === requestedStatus)?.value ?? "WAITING_OPERATOR"
+  const { mutate } = useSWRConfig()
   const [priority, setPriority] = useState("ALL")
   const [query, setQuery] = useState("")
   const [debouncedQuery] = useDebouncedValue(query, 350)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [reply, setReply] = useState("")
   const [saving, setSaving] = useState(false)
+
+  const setStatus = (value: string | null) => {
+    if (!value || value === status) return
+    const url = new URL(window.location.href)
+    url.searchParams.set("status", value)
+    window.history.replaceState(null, "", url)
+  }
 
   const listUrl = useMemo(() => {
     const params = new URLSearchParams()
@@ -160,12 +172,10 @@ export default function AdminSupportPage() {
   const list = useSWR<TicketListResponse>(listUrl, fetchJson, { refreshInterval: 8_000 })
   const detail = useSWR<TicketDetailResponse>(selectedId ? `/api/admin/support/${selectedId}` : null, fetchJson, {
     refreshInterval: 4_000,
+    onSuccess: (data) => {
+      if (data.markedRead) void Promise.all([list.mutate(), mutate(supportUnreadUrl)])
+    },
   })
-
-  useEffect(() => {
-    if (selectedId && list.data?.tickets.some((ticket) => ticket.id === selectedId)) return
-    setSelectedId(list.data?.tickets[0]?.id || null)
-  }, [list.data?.tickets, selectedId])
 
   const runAction = async (action: string, extra: Record<string, unknown> = {}) => {
     if (!selectedId) return
@@ -176,7 +186,7 @@ export default function AdminSupportPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, ...extra }),
       })
-      await Promise.all([detail.mutate(), list.mutate()])
+      await Promise.all([detail.mutate(), list.mutate(), mutate(supportUnreadUrl)])
     } catch (error) {
       notifications.show({ color: "red", title: "Действие не выполнено", message: getApiClientErrorMessage(error, "Не удалось обновить обращение") })
     } finally {
@@ -194,7 +204,7 @@ export default function AdminSupportPage() {
         body: JSON.stringify({ message: reply.trim() }),
       })
       setReply("")
-      await Promise.all([detail.mutate(), list.mutate()])
+      await Promise.all([detail.mutate(), list.mutate(), mutate(supportUnreadUrl)])
     } catch (error) {
       notifications.show({ color: "red", title: "Ответ не отправлен", message: getApiClientErrorMessage(error, "Не удалось отправить ответ") })
     } finally {
@@ -226,7 +236,7 @@ export default function AdminSupportPage() {
 
         <Paper withBorder radius="md" p="sm">
           <Stack gap="sm">
-            <SegmentedControl value={status} onChange={setStatus} data={STATUS_OPTIONS} fullWidth />
+            <Select aria-label="Статус обращений" value={status} onChange={setStatus} data={STATUS_OPTIONS} allowDeselect={false} />
             <Group align="end" grow>
               <TextInput
                 label="Поиск обращений"
@@ -254,7 +264,8 @@ export default function AdminSupportPage() {
                     {list.data.tickets.map((item, index) => {
                       const statusMeta = STATUS_META[item.status] || STATUS_META.OPEN
                       const priorityMeta = PRIORITY_META[item.priority] || PRIORITY_META.NORMAL
-                      const isUnread = !item.lastReadByStaffAt || new Date(item.lastMessageAt) > new Date(item.lastReadByStaffAt)
+                      const isUnread = item.status !== "CLOSED" && item.messagesCount > 0 &&
+                        (!item.lastReadByStaffAt || new Date(item.lastMessageAt) > new Date(item.lastReadByStaffAt))
                       return (
                         <UnstyledButton
                           key={item.id}
@@ -272,6 +283,7 @@ export default function AdminSupportPage() {
                             <Text size="xs" c="dimmed" lineClamp={2}>{item.lastMessage?.content || "Диалог ещё не начат"}</Text>
                             <Group gap={6}>
                               <Badge size="xs" color={statusMeta.color}>{statusMeta.label}</Badge>
+                              {isUnread && <Badge size="xs" color="orange" variant="light">Новое</Badge>}
                               <Badge size="xs" variant="light" color={priorityMeta.color}>{priorityMeta.label}</Badge>
                               {/* Откуда пишут: один и тот же вопрос
                                   решается по-разному в приложении, на

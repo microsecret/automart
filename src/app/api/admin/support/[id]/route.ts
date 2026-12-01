@@ -36,11 +36,12 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
     const ticket = await loadTicket(id)
     if (!ticket) return NextResponse.json({ error: "Обращение не найдено" }, { status: 404 })
 
-    await prisma.supportTicket.update({
-      where: { id },
-      data: { lastReadByStaffAt: new Date() },
+    // Advance only to the loaded snapshot. A message arriving afterwards stays unread.
+    const read = await prisma.supportTicket.updateMany({
+      where: { id, OR: [{ lastReadByStaffAt: null }, { lastReadByStaffAt: { lt: ticket.lastMessageAt } }] },
+      data: { lastReadByStaffAt: ticket.lastMessageAt },
     })
-    return NextResponse.json({ ticket })
+    return NextResponse.json({ ticket, markedRead: read.count > 0 }, { headers: { "Cache-Control": "private, no-store" } })
   } catch (error) {
     console.error("Admin support detail error:", error)
     return NextResponse.json({ error: "Не удалось загрузить обращение" }, { status: 500 })
@@ -60,7 +61,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     const body = await request.json().catch(() => null)
     const action = typeof body?.action === "string" ? body.action.toUpperCase() : ""
     let systemText = ""
-    let data: Prisma.SupportTicketUncheckedUpdateInput = { lastReadByStaffAt: new Date() }
+    let data: Prisma.SupportTicketUncheckedUpdateInput = {}
 
     if (action === "TAKE_OVER") {
       data = { ...data, assignedToId: operatorId, mode: "OPERATOR", status: "IN_PROGRESS", closedAt: null }

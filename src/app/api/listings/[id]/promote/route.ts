@@ -85,7 +85,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           data: { providerCheckoutId: payment.id },
         })
 
-        return NextResponse.json({ checkoutUrl: confirmationUrl })
+        return NextResponse.json({ checkoutUrl: confirmationUrl, orderId: order.id })
       } catch (error) {
         await prisma.promotionOrder.updateMany({
           where: { id: order.id, status: "PENDING" },
@@ -126,7 +126,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         data: { providerCheckoutId: checkout.id },
       })
 
-      return NextResponse.json({ checkoutUrl: checkout.url })
+      return NextResponse.json({ checkoutUrl: checkout.url, orderId: order.id })
     } catch (error) {
       await prisma.promotionOrder.updateMany({
         where: { id: order.id, status: "PENDING" },

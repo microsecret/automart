@@ -19,6 +19,18 @@ export async function GET(request: NextRequest) {
     if (!session) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
     const statusParam = request.nextUrl.searchParams.get("status")
+    const unreadWhere = {
+      status: { not: "CLOSED" },
+      messages: { some: {} },
+      OR: [
+        { lastReadByStaffAt: null },
+        { lastMessageAt: { gt: prisma.supportTicket.fields.lastReadByStaffAt } },
+      ],
+    }
+    const countUnread = () => prisma.supportTicket.count({ where: unreadWhere })
+    if (request.nextUrl.searchParams.get("summary") === "1") {
+      return NextResponse.json({ unread: await countUnread() }, { headers: { "Cache-Control": "private, no-store" } })
+    }
     const priorityParam = request.nextUrl.searchParams.get("priority")
     const query = request.nextUrl.searchParams.get("q")?.trim().slice(0, 100) || ""
     // Number("1e400") даёт Infinity, а Number("1e9") — целое вне диапазона:
@@ -29,6 +41,7 @@ export async function GET(request: NextRequest) {
     const pageSize = 40
 
     const where = {
+      ...(statusParam === "UNREAD" ? { AND: [unreadWhere] } : {}),
       ...(isSupportStatus(statusParam) ? { status: statusParam } : {}),
       ...(isSupportPriority(priorityParam) ? { priority: priorityParam } : {}),
       ...(query
@@ -58,14 +71,11 @@ export async function GET(request: NextRequest) {
        упорядочить её по смыслу (сортировка по убыванию давала
        URGENT → NORMAL → LOW → HIGH — важное ниже низкоприоритетного).
        Зная размеры групп, страницу можно собрать из них по порядку. */
-    const [total, groupedByStatus, groupedByPriority, unreadCandidates, filteredByPriority] = await Promise.all([
+    const [total, groupedByStatus, groupedByPriority, unread, filteredByPriority] = await Promise.all([
       prisma.supportTicket.count({ where }),
       prisma.supportTicket.groupBy({ by: ["status"], _count: true }),
       prisma.supportTicket.groupBy({ by: ["priority"], _count: true }),
-      prisma.supportTicket.findMany({
-        where: { status: { not: "CLOSED" } },
-        select: { lastMessageAt: true, lastReadByStaffAt: true },
-      }),
+      countUnread(),
       prisma.supportTicket.groupBy({ by: ["priority"], where, _count: true }),
     ])
 
@@ -127,9 +137,7 @@ export async function GET(request: NextRequest) {
       })),
       pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) },
       counters: {
-        unread: unreadCandidates.filter(
-          (ticket) => !ticket.lastReadByStaffAt || ticket.lastMessageAt > ticket.lastReadByStaffAt,
-        ).length,
+        unread,
         byStatus: Object.fromEntries(groupedByStatus.map((item) => [item.status, item._count])),
         byPriority: Object.fromEntries(groupedByPriority.map((item) => [item.priority, item._count])),
       },

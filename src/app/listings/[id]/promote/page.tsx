@@ -12,7 +12,7 @@ import { CHAT_PROMOTION_OPTIONS, PROMOTION_PAYMENT_SUPPORT } from "@/lib/promoti
 import { useTelegramSession } from "@/lib/use-telegram-session"
 
 type ListingViewsResponse = { views: number }
-type PromoteResponse = { checkoutUrl: string }
+type PromoteResponse = { checkoutUrl: string; orderId: string }
 const supportUrl = `https://t.me/${PROMOTION_PAYMENT_SUPPORT}`
 
 export default function PromotePage() {
@@ -22,10 +22,12 @@ export default function PromotePage() {
   const insideMiniApp = useTelegramSession()
   /* Что показывать после возвращения из кассы: ждём подтверждения или
      продвижение уже включилось. */
-  const [checkState, setCheckState] = useState<"idle" | "checking" | "activated" | "pending" | "review_required" | "unknown">("idle")
+  const [checkState, setCheckState] = useState<"idle" | "checking" | "activated" | "pending" | "review_required" | "unknown" | "sign_in">("idle")
   const [selected, setSelected] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [pending, setPending] = useState(false)
+  const [miniAppCheckout, setMiniAppCheckout] = useState<(PromoteResponse & { tariffId: string }) | null>(null)
+  const [checkAttempt, setCheckAttempt] = useState(0)
   const submitting = useRef(false)
   const { data: listing, error: listingError, isLoading: isListingLoading, mutate: reloadViews } = useSWR<ListingViewsResponse>(
     id ? `/api/listings/${id}/views` : null,
@@ -33,6 +35,7 @@ export default function PromotePage() {
   )
 
   const selectedOption = CHAT_PROMOTION_OPTIONS.find((o) => o.id === selected)
+  const readyCheckout = miniAppCheckout?.tariffId === selected ? miniAppCheckout : null
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search)
@@ -73,14 +76,20 @@ export default function PromotePage() {
         const payload = await response.json().catch(() => null)
         if (cancelled) return
 
+        if (response.status === 401) {
+          setCheckState("sign_in")
+          return
+        }
         if (payload?.status === "activated") {
           setCheckState("activated")
+          setMiniAppCheckout((checkout) => checkout?.orderId === orderId ? null : checkout)
           void reloadViews()
           return
         }
         /* Отменённую оплату показываем отменённой, а не «принятой». */
         if (payload?.status === "canceled") {
           setPaymentStatus("canceled")
+          setMiniAppCheckout((checkout) => checkout?.orderId === orderId ? null : checkout)
           return
         }
         /* Касса не ответила или заказа нет: успехом это не называем. */
@@ -101,27 +110,16 @@ export default function PromotePage() {
       cancelled = true
       window.clearTimeout(retryTimer)
     }
-  }, [paymentStatus, id, orderId, reloadViews])
+  }, [paymentStatus, id, orderId, reloadViews, checkAttempt])
 
   const handleSelect = (id: string) => {
     setSelected(id)
     setModalOpen(true)
   }
 
-  const openCheckoutSite = (option: string) => {
-    const url = new URL(window.location.pathname, window.location.origin)
-    url.searchParams.set("tariff", option)
-    const app = window.Telegram?.WebApp
-    if (app?.openLink) app.openLink(url.toString())
-    else window.open(url.toString(), "_blank", "noopener,noreferrer")
-  }
-
   const handlePay = async () => {
     if (!selectedOption || submitting.current) return
-    if (insideMiniApp || window.Telegram?.WebApp?.initData) {
-      openCheckoutSite(selectedOption.id)
-      return
-    }
+    const useMiniAppCheckout = insideMiniApp || Boolean(window.Telegram?.WebApp?.initData)
     submitting.current = true
     setPending(true)
     try {
@@ -130,15 +128,20 @@ export default function PromotePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tariff: selectedOption.id }),
       })
-      window.location.assign(result.checkoutUrl)
+      if (useMiniAppCheckout) {
+        setMiniAppCheckout({ ...result, tariffId: selectedOption.id })
+      } else {
+        window.location.assign(result.checkoutUrl)
+        return
+      }
     } catch (e) {
-      submitting.current = false
-      setPending(false)
       notifications.show({
         title: "Оплата недоступна", color: "red",
         message: <>{e instanceof Error ? e.message : "Не удалось открыть оплату"}<br /><a href={supportUrl} target="_blank" rel="noreferrer">Написать администратору</a></>,
       })
     }
+    submitting.current = false
+    setPending(false)
   }
 
   if (listingError) {
@@ -177,11 +180,18 @@ export default function PromotePage() {
                     ? "Оплата получена. Администратор проверит заказ и поможет с активацией или возвратом."
                   : checkState === "unknown"
                     ? "Не видим подтверждения оплаты. Если деньги списаны — напишите в поддержку, проверим вручную."
+                  : checkState === "sign_in"
+                    ? "Войдите в аккаунт, с которого оформили продвижение, чтобы увидеть результат оплаты."
                   : checkState === "checking"
                     ? "Проверяем подтверждение кассы…"
                     : "Ждём подтверждение кассы. Статус можно проверить в разделе «Оплаты»."}
               </Text>
             </Group>
+            {checkState === "sign_in" && (
+              <Button component="a" href={`/auth/signin?callbackUrl=${encodeURIComponent(`/listings/${id}/promote?${new URLSearchParams({ payment: "success", ...(orderId ? { order: orderId } : {}) })}`)}`} mt="xs" size="compact-sm" variant="light" color="teal">
+                Войти и проверить оплату
+              </Button>
+            )}
           </Paper>
         )}
         {paymentStatus === "canceled" && (
@@ -220,8 +230,8 @@ export default function PromotePage() {
                 <Text fw={700}>{option.title}</Text>
                 <Text size="sm" c="dimmed">{option.description}</Text>
                 <Text fw={800} fz="xl">{option.amountRub} ₽</Text>
-                <Button color="teal" variant={index === 0 ? "filled" : "light"} onClick={() => insideMiniApp || window.Telegram?.WebApp?.initData ? openCheckoutSite(option.id) : handleSelect(option.id)}>
-                  {insideMiniApp ? "К оплате на сайте" : "Выбрать"}
+                <Button color="teal" variant={index === 0 ? "filled" : "light"} onClick={() => handleSelect(option.id)}>
+                  Выбрать
                 </Button>
               </Stack>
             </Paper>
@@ -240,7 +250,7 @@ export default function PromotePage() {
       </Stack>
 
       {/* Модалка оплаты */}
-      <Modal opened={modalOpen} onClose={() => setModalOpen(false)} title="Оплата продвижения" centered size="sm">
+      <Modal opened={modalOpen} onClose={() => { if (!submitting.current) setModalOpen(false) }} title="Оплата продвижения" centered size="sm">
           <Stack gap="md">
             {selectedOption && (
               <>
@@ -250,10 +260,40 @@ export default function PromotePage() {
                 </Group>
                 <Divider />
                 <Group justify="space-between"><Text size="sm" c="var(--market-muted)">Стоимость</Text><Text fw={800} fz="xl" c="var(--market-ink)">{selectedOption.amountRub} ₽</Text></Group>
-                <Button fullWidth size="md" color="teal" leftSection={<IconCreditCard size={18} />} loading={pending} onClick={handlePay}>
-                  Оплатить {selectedOption.amountRub} ₽
-                </Button>
-                <Text size="xs" c="var(--market-muted)" ta="center">После нажатия откроется защищённая платёжная страница. Тариф активируется только после подтверждённой оплаты.</Text>
+                {readyCheckout ? (
+                  <>
+                    <Button
+                      component="a"
+                      href={readyCheckout.checkoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      fullWidth
+                      size="md"
+                      color="teal"
+                      leftSection={<IconCreditCard size={18} />}
+                      onClick={(event) => {
+                        const app = window.Telegram?.WebApp
+                        if (app?.openLink) {
+                          event.preventDefault()
+                          app.openLink(readyCheckout.checkoutUrl)
+                        }
+                      }}
+                    >
+                      Открыть страницу оплаты
+                    </Button>
+                    <Button variant="subtle" color="teal" onClick={() => {
+                      setOrderId(readyCheckout.orderId)
+                      setPaymentStatus("success")
+                      setCheckAttempt((attempt) => attempt + 1)
+                      setModalOpen(false)
+                    }}>Проверить оплату</Button>
+                  </>
+                ) : (
+                  <Button fullWidth size="md" color="teal" leftSection={<IconCreditCard size={18} />} loading={pending} onClick={handlePay}>
+                    {insideMiniApp ? "Подготовить оплату" : "Оплатить"} {selectedOption.amountRub} ₽
+                  </Button>
+                )}
+                <Text size="xs" c="var(--market-muted)" ta="center">Тариф активируется после подтверждения оплаты платёжной системой.</Text>
               </>
             )}
           </Stack>

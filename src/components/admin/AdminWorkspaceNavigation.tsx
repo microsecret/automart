@@ -1,9 +1,12 @@
 "use client"
 
-import { Button, Group, Paper, ScrollArea, Stack, Text, ThemeIcon } from "@mantine/core"
+import { Badge, Button, Group, Paper, ScrollArea, Stack, Text, ThemeIcon } from "@mantine/core"
 import { IconBuildingWarehouse, IconChartBar, IconGavel, IconBrandTelegram, IconHeadset, IconLayoutDashboard, IconUsers, IconMessages, IconGasStation, IconDatabase } from "@tabler/icons-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import useSWR from "swr"
+import { fetchJson } from "@/lib/api-client"
+import { supportUnreadUrl } from "@/lib/support-inbox"
 
 const ADMIN_SECTIONS = [
   { href: "/admin", label: "Обзор", icon: IconLayoutDashboard, match: (pathname: string) => pathname === "/admin" },
@@ -28,6 +31,7 @@ type AdminWorkspaceNavigationProps = {
 export default function AdminWorkspaceNavigation({ canManageUsers = true }: AdminWorkspaceNavigationProps) {
   const pathname = usePathname() || ""
   const sections = canManageUsers ? ADMIN_SECTIONS : ADMIN_SECTIONS.filter((section) => section.href === "/moderation")
+  const { data } = useSWR<{ unread: number }>(canManageUsers ? supportUnreadUrl : null, fetchJson, { refreshInterval: 15_000 })
 
   return (
     <Paper withBorder radius="md" p="xs" mb="sm" className="admin-workspace-navigation" aria-label="Разделы администрирования">
@@ -51,17 +55,20 @@ export default function AdminWorkspaceNavigation({ canManageUsers = true }: Admi
           {sections.map((section) => {
             const Icon = section.icon
             const active = section.match(pathname)
+            const unread = section.href === "/admin/support" ? (data?.unread ?? 0) : 0
             return (
               <Button
                 key={section.href}
                 component={Link}
-                href={section.href}
+                href={unread > 0 ? "/admin/support?status=UNREAD" : section.href}
                 variant={active ? "filled" : "subtle"}
                 color={active ? "indigo" : "gray"}
                 className="admin-workspace-navigation__item"
                 data-active={active || undefined}
                 size="xs"
                 leftSection={<Icon size={15} />}
+                rightSection={unread > 0 ? <Badge size="xs" color="orange" autoContrast radius="sm" aria-hidden="true">{unread > 99 ? "99+" : unread}</Badge> : undefined}
+                aria-label={unread > 0 ? `Поддержка, непрочитанных обращений: ${unread}` : undefined}
                 aria-current={active ? "page" : undefined}
               >
                 {section.label}
