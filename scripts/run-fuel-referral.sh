@@ -20,9 +20,11 @@ BASE_URL="${AUTOMART_INTERNAL_URL:-http://127.0.0.1:4001}"
 # выбран намеренно: Telegram ограничивает ботов за частые рассылки, а
 # жалобы получателей ускоряют блокировку.
 BATCH="${BATCH:-900}"
+START_SKIP="${START_SKIP:-0}"
 MAX_ROUNDS="${MAX_ROUNDS:-8}"
 
-SKIP=0
+# Продолжение прерванной волны: первые START_SKIP уже получили сообщение.
+SKIP=$START_SKIP
 ROUND=0
 TOTAL=0
 DELIVERED=0
