@@ -53,9 +53,13 @@ run_source "Fuel: GdeBenz" '{"source":"GDEBENZ"}'
 # Т-Банк: наличие по оплатам меняется не мгновенно, а обход городов
 # занимает минуты. Чаще раза в час он не нужен, зато именно он даёт
 # «есть / мало / нет» там, где водители ничего не отмечали.
+#
+# «Где бензин?»: краудсорсинговая карта с отметками наличия и цены по
+# одной марке. Дополняет Т-Банк там, где оплат не было.
 if [ "$RUN_MINUTE" = "00" ]; then
   run_source "Fuel: GdeZapravka" '{"source":"GDEZAPRAVKA"}'
   run_source "Fuel: T-Bank (наличие)" '{"source":"TBANK","regions":["moscow","ekaterinburg","ufa","kazan","naberezhnye-chelny","nizhnekamsk","ishimbay","sterlitamak"]}'
+  run_source "Fuel: Gde benzin (наличие)" '{"source":"BENZINSTATUS","regions":["moscow","ekaterinburg","ufa","kazan","naberezhnye-chelny","nizhnekamsk","ishimbay","sterlitamak"]}'
 fi
 
 echo "[$(date -Is)] Fuel scraper completed"

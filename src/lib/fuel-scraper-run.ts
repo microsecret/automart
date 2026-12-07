@@ -5,6 +5,7 @@ import { collectTwogis } from "@/lib/twogis-scraper"
 import { collectYandex } from "@/lib/yandex-scraper"
 import { collectDrom } from "@/lib/drom-scraper"
 import { collectTbank } from "@/lib/tbank-fuel-scraper"
+import { collectBenzinStatus } from "@/lib/benzin-status-scraper"
 import { pruneVanishedStations } from "@/lib/fuel-import-store"
 import { resolveTargetRegions } from "@/lib/fuel-target-regions"
 
@@ -19,11 +20,11 @@ import { resolveTargetRegions } from "@/lib/fuel-target-regions"
  * маршрута отвечают только за проверку прав.
  */
 
-export const FUEL_SOURCES = ["GDEBENZ", "GDEZAPRAVKA", "TWOGIS", "YANDEX", "TBANK", "DROM"] as const
+export const FUEL_SOURCES = ["GDEBENZ", "GDEZAPRAVKA", "BENZINSTATUS", "TWOGIS", "YANDEX", "TBANK", "DROM"] as const
 export type FuelSource = (typeof FUEL_SOURCES)[number]
 
 /** Источники, которые запускаются, если вызывающий не назвал свои. */
-export const DEFAULT_FUEL_SOURCES: FuelSource[] = ["GDEBENZ", "GDEZAPRAVKA", "TWOGIS", "YANDEX", "TBANK"]
+export const DEFAULT_FUEL_SOURCES: FuelSource[] = ["GDEBENZ", "GDEZAPRAVKA", "BENZINSTATUS", "TWOGIS", "YANDEX", "TBANK"]
 
 export type FuelCollectSummary = {
   source: string
@@ -138,6 +139,10 @@ export async function runFuelSource(
   }
   if (source === "TBANK") {
     const result = await collectTbank({ regionKeys, pauseMs })
+    return { source, status: result.status, fetched: result.fetched, saved: result.saved, failed: result.failed, message: result.message, regions: result.regions }
+  }
+  if (source === "BENZINSTATUS") {
+    const result = await collectBenzinStatus({ regionKeys, pauseMs })
     return { source, status: result.status, fetched: result.fetched, saved: result.saved, failed: result.failed, message: result.message, regions: result.regions }
   }
   const result = await collectDrom()

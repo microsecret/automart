@@ -43,6 +43,7 @@ type LogResponse = { run: RunInfo | null; entries: LogEntry[]; cursor: string | 
 const SOURCE_LABELS: Record<string, string> = {
   GDEBENZ: "ГдеБЕНЗ",
   GDEZAPRAVKA: "ГдеЗаправка",
+  BENZINSTATUS: "Где бензин?",
   TWOGIS: "2ГИС",
   YANDEX: "Яндекс",
   TBANK: "Т-Банк (наличие)",

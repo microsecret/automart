@@ -22,6 +22,7 @@ import { SYNC_RUN_STATUS, describeStatus, toneColor } from "@/lib/admin-status-t
 const SOURCE_LABELS: Record<string, string> = {
   GDEBENZ: "ГдеБЕНЗ",
   GDEZAPRAVKA: "ГдеЗаправка",
+  BENZINSTATUS: "Где бензин?",
   TWOGIS: "2ГИС",
   YANDEX: "Яндекс",
   TBANK: "Т-Банк (наличие)",
