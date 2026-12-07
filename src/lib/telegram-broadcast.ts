@@ -21,6 +21,21 @@ const MESSAGES_PER_SECOND = 5
 /** Размер пачки: столько уходит, потом пауза. */
 const BATCH_SIZE = 5
 
+/**
+ * Пауза между сообщениями.
+ *
+ * Пять сообщений в секунду Telegram терпит, но для волны в две с
+ * половиной тысячи человек даже это выглядит как робот: один сбойный
+ * день, и бот уходит в ограничение. Поэтому основной темп задаётся
+ * паузой после каждого сообщения, а не пачкой. Джиттер делает интервалы
+ * неровными — так отправляет и человек, нажимающий «переслать».
+ */
+const DEFAULT_MESSAGE_PAUSE_MS = 500
+
+function nextMessagePause(pauseMs: number) {
+  return pauseMs + Math.round(Math.random() * pauseMs * 0.5)
+}
+
 export type { BroadcastAudience }
 
 /** Кнопка под сообщением. Ведёт наружу — на сайт или в мини-приложение. */
@@ -53,6 +68,11 @@ export async function sendTelegramBroadcast(input: {
   skip?: number
   /** Кнопки под сообщением: карта, сайт, пересылка. */
   buttons?: BroadcastButton[]
+  /**
+   * Пауза после каждого сообщения, миллисекунды. 0 — отправлять пачками
+   * на пределе допустимого темпа (для служебных уведомлений).
+   */
+  pauseMs?: number
   /** Кто отправил: рассылка доступна нескольким администраторам. */
   sentBy?: { id?: string | null; name?: string | null }
 }): Promise<BroadcastResult> {
@@ -80,6 +100,7 @@ export async function sendTelegramBroadcast(input: {
   let failed = 0
   const now = new Date()
   const keyboard = buildInlineKeyboard(input.buttons)
+  const pauseMs = Math.max(0, input.pauseMs ?? DEFAULT_MESSAGE_PAUSE_MS)
 
   for (let index = 0; index < contacts.length; index += BATCH_SIZE) {
     const batch = contacts.slice(index, index + BATCH_SIZE)
@@ -111,10 +132,14 @@ export async function sendTelegramBroadcast(input: {
           failed += 1
         }
       }
+
+      /* Пауза после каждого сообщения, а не только между пачками: волна
+         должна идти ровно, а не рывками по пять штук. */
+      if (pauseMs > 0) await sleep(nextMessagePause(pauseMs))
     }
 
-    // Пауза между пачками держит темп ниже лимита Telegram.
-    if (index + BATCH_SIZE < contacts.length) {
+    // Если пауза задана на сообщение, межпачечная больше не нужна.
+    if (pauseMs === 0 && index + BATCH_SIZE < contacts.length) {
       await sleep(Math.ceil((BATCH_SIZE / MESSAGES_PER_SECOND) * 1000))
     }
   }
