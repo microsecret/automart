@@ -24,6 +24,7 @@ const SOURCE_LABELS: Record<string, string> = {
   GDEZAPRAVKA: "ГдеЗаправка",
   TWOGIS: "2ГИС",
   YANDEX: "Яндекс",
+  TBANK: "Т-Банк (наличие)",
   DROM: "Дром",
 }
 

@@ -32,7 +32,7 @@ export type FuelCollectSummary = {
   saved: number
   failed: number
   message: string | null
-  regions: Array<{ key: string; city: string; fetched: number; saved: number; error: string | null }>
+  regions: Array<{ key: string; city: string; fetched: number; saved: number; error: string | null; complete?: boolean }>
   /** Сколько точек удалено как пропавшие из источника. */
   pruned?: number
 }
@@ -96,11 +96,16 @@ export async function findCoolingSources(sources: FuelSource[]): Promise<Set<str
 
 /* Чистка пропавших точек — сразу после сбора и только по регионам, которые
    источник отдал без ошибки. Регион, упавший в этом прогоне, не трогается:
-   молчание сломанного запроса не значит, что заправки исчезли. */
+   молчание сломанного запроса не значит, что заправки исчезли.
+
+   Отдельно проверяется complete: с тех пор как ГдеБЕНЗ собирает регион
+   клетками, «без ошибки» ещё не значит «целиком». Одна сорванная клетка
+   уносит часть города, и точки из неё выглядели бы пропавшими. */
 async function pruneVanishedAfterRun(source: FuelSource, regions: FuelCollectSummary["regions"]): Promise<number> {
   let pruned = 0
   for (const result of regions) {
     if (result.error) continue
+    if (result.complete === false) continue
     const region = resolveTargetRegions([result.key])[0]
     if (!region) continue
     pruned += await pruneVanishedStations(source, region, result.fetched)

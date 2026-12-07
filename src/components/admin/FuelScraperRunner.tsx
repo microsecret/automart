@@ -22,6 +22,7 @@ import { FUEL_TARGET_REGIONS } from "@/lib/fuel-target-regions"
 const SOURCE_OPTIONS = [
   { value: "GDEBENZ", label: "ГдеБЕНЗ — цены и наличие" },
   { value: "GDEZAPRAVKA", label: "ГдеЗаправка — точки и наличие" },
+  { value: "TBANK", label: "Т-Банк — наличие по оплатам" },
   { value: "TWOGIS", label: "2ГИС — справочник точек" },
 ]
 
@@ -40,6 +41,7 @@ type RunResponse = { fetched: number; saved: number; failed: number; sources: Ru
 const SOURCE_LABELS: Record<string, string> = {
   GDEBENZ: "ГдеБЕНЗ",
   GDEZAPRAVKA: "ГдеЗаправка",
+  TBANK: "Т-Банк",
   TWOGIS: "2ГИС",
   DROM: "Дром",
 }

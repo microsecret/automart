@@ -1,6 +1,7 @@
 import { scraperGetText } from "@/lib/fuel-scraper-http"
 import { resolveTargetRegions } from "@/lib/fuel-target-regions"
-import { createFuelImportRun, finishFuelImportRun, upsertImportedStations, type ImportedStation } from "@/lib/fuel-import-store"
+import { collectRegionCells } from "@/lib/fuel-region-cells"
+import { createFuelImportRun, finishFuelImportRun, logFuelRunEvent, upsertImportedStations, type ImportedStation } from "@/lib/fuel-import-store"
 
 /**
  * Сбор наличия топлива из сервиса «Топливо» Т-Банка.
@@ -21,12 +22,20 @@ import { createFuelImportRun, finishFuelImportRun, upsertImportedStations, type 
 
 const TBANK_STATIONS_API = "https://toplivo.tbank.ru/api/v1/stations"
 
-/* Прямоугольник области целиком сервис не отдаёт: на запрос шире
-   примерно градуса он отвечает пустым списком. Крупные регионы
-   разрезаются на клетки такого размера — по Свердловской области это
-   выходит около тридцати запросов, что укладывается в общий бюджет
-   прогона. */
-const MAX_CELL_DEGREES = 0.6
+/* Потолок выдачи сервиса — триста точек на ответ.
+
+   Раньше регион резался на клетки по шесть десятых градуса. Это было
+   подобрано на глаз и не проверялось: Екатеринбург в клетке 1 × 0,5°
+   отдаёт 256 точек и уже почти упирается в потолок, а плотный центр
+   Москвы — за ним. Теперь потолок известен и указан явно, а клетка,
+   пришедшая ровно на триста, дробится на четверти. */
+const TBANK_MAX_ITEMS = 300
+
+/* Стартовая клетка. Два градуса дают на плотном городе насыщение сразу,
+   а на области — несколько запросов вместо сотни: дальше клетки дробятся
+   только там, где источник действительно обрезал ответ. */
+const TBANK_MAX_SPAN_DEGREES = 2
+
 const DEFAULT_PAUSE_MS = 400
 
 type TbankStation = {
@@ -77,34 +86,6 @@ function asText(value: unknown) {
 function asNumber(value: unknown) {
   const parsed = typeof value === "number" ? value : Number(value)
   return Number.isFinite(parsed) ? parsed : null
-}
-
-/**
- * Режет прямоугольник региона на клетки, которые сервис отдаёт целиком.
- *
- * Область страны бывает шире пяти градусов, и на такой запрос сервис
- * молча возвращает пустой список — не ошибку, а именно пустоту. Без
- * разрезания регион выглядел бы как место, где заправок нет вовсе.
- */
-export function splitIntoCells(region: { lat1: number; lon1: number; lat2: number; lon2: number }) {
-  const cells: Array<{ minLat: number; maxLat: number; minLon: number; maxLon: number }> = []
-  const latSteps = Math.max(1, Math.ceil((region.lat2 - region.lat1) / MAX_CELL_DEGREES))
-  const lonSteps = Math.max(1, Math.ceil((region.lon2 - region.lon1) / MAX_CELL_DEGREES))
-  const latSize = (region.lat2 - region.lat1) / latSteps
-  const lonSize = (region.lon2 - region.lon1) / lonSteps
-
-  for (let row = 0; row < latSteps; row += 1) {
-    for (let column = 0; column < lonSteps; column += 1) {
-      cells.push({
-        minLat: region.lat1 + row * latSize,
-        maxLat: region.lat1 + (row + 1) * latSize,
-        minLon: region.lon1 + column * lonSize,
-        maxLon: region.lon1 + (column + 1) * lonSize,
-      })
-    }
-  }
-
-  return cells
 }
 
 /**
@@ -167,10 +148,19 @@ export type TbankCollectOptions = {
   pauseMs?: number
 }
 
+export type TbankRegionResult = {
+  key: string
+  city: string
+  fetched: number
+  saved: number
+  error: string | null
+  complete: boolean
+}
+
 export type TbankCollectResult = {
   runId: string | null
   status: "SUCCEEDED" | "PARTIAL" | "FAILED"
-  regions: Array<{ key: string; city: string; fetched: number; saved: number; error: string | null }>
+  regions: TbankRegionResult[]
   fetched: number
   saved: number
   failed: number
@@ -182,63 +172,80 @@ export async function collectTbank(options: TbankCollectOptions = {}): Promise<T
   const regions = resolveTargetRegions(options.regionKeys)
   const run = await createFuelImportRun("TBANK", regions.length)
 
-  const regionResults: TbankCollectResult["regions"] = []
+  const regionResults: TbankRegionResult[] = []
   let fetchedTotal = 0
   let savedTotal = 0
   let failedTotal = 0
+  let completeTotal = 0
 
   for (const region of regions) {
     let fetched = 0
     let saved = 0
+    let complete = false
     let error: string | null = null
-    const stations: ImportedStation[] = []
-    /* Клетки региона перекрываются по краям, и одна заправка попадает в
-       две. Отсеиваем по идентификатору сервиса, чтобы не отправлять в
-       хранилище лишние записи. */
-    const seen = new Set<string>()
 
-    for (const cell of splitIntoCells(region)) {
-      try {
-        const query = new URLSearchParams({
-          minLat: cell.minLat.toFixed(4),
-          maxLat: cell.maxLat.toFixed(4),
-          minLon: cell.minLon.toFixed(4),
-          maxLon: cell.maxLon.toFixed(4),
-        })
-        const response = await scraperGetText(`${TBANK_STATIONS_API}?${query.toString()}`)
-        if (!response.ok) throw new Error(`Источник ответил HTTP ${response.status}`)
-        const parsed = JSON.parse(response.text) as TbankResponse
-        const payload = Array.isArray(parsed.payload) ? parsed.payload : []
+    await logFuelRunEvent(run.id, { source: "TBANK", kind: "REGION", city: region.city, message: `Собираем наличие: ${region.city}` })
 
-        for (const item of payload) {
-          const station = normalizeStation(item, region.city)
-          if (!station || seen.has(station.sourceId)) continue
-          seen.add(station.sourceId)
-          stations.push(station)
-        }
-        fetched += payload.length
-      } catch (cause) {
-        /* Отказ одной клетки не отменяет регион: остальные её соседи
-           обычно отвечают, и потерять четверть города хуже, чем
-           недосчитаться одного квадрата. */
-        error = cause instanceof Error ? cause.message : "Источник не ответил"
+    try {
+      const collected = await collectRegionCells<ImportedStation>({
+        box: region,
+        maxSpanDegrees: TBANK_MAX_SPAN_DEGREES,
+        maxItems: TBANK_MAX_ITEMS,
+        maxDepth: 4,
+        delayMs: pauseMs,
+        keyOf: (station) => station.sourceId,
+        fetchCell: async (cell) => {
+          const query = new URLSearchParams({
+            minLat: cell.lat1.toFixed(4),
+            maxLat: cell.lat2.toFixed(4),
+            minLon: cell.lon1.toFixed(4),
+            maxLon: cell.lon2.toFixed(4),
+          })
+          const response = await scraperGetText(`${TBANK_STATIONS_API}?${query.toString()}`, {
+            /* Сервис банка не отвечает через прокси-провайдера вовсе:
+               соединение устанавливается, ответа нет. Проверено на всех
+               четырёх адресах при живом прямом ответе за секунду. */
+            direct: true,
+          })
+          if (!response.ok) throw new Error(`Источник ответил HTTP ${response.status}`)
+          const parsed = JSON.parse(response.text) as TbankResponse
+          const payload = Array.isArray(parsed.payload) ? parsed.payload : []
+          const stations = payload
+            .map((item) => normalizeStation(item, region.city))
+            .filter((station): station is ImportedStation => station !== null)
+          return { items: stations, saturated: payload.length >= TBANK_MAX_ITEMS }
+        },
+      })
+
+      complete = collected.complete
+      if (complete) completeTotal += 1
+      fetched = collected.items.length
+      saved = await upsertImportedStations(collected.items, run.id)
+
+      if (!complete) {
+        error = collected.errors.length
+          ? `Неполный ответ: ${collected.errors[0]}`
+          : `Источник обрезал ответ (обрезано клеток: ${collected.saturatedCells})`
+        failedTotal += 1
+        await logFuelRunEvent(run.id, { source: "TBANK", kind: "ERROR", city: region.city, message: error })
       }
 
-      if (pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs))
+      fetchedTotal += fetched
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : "Источник не ответил"
+      failedTotal += 1
+      await logFuelRunEvent(run.id, { source: "TBANK", kind: "ERROR", city: region.city, message: error })
     }
 
-    if (stations.length) {
-      saved = await upsertImportedStations(stations, run.id)
-    }
-    if (error && !stations.length) failedTotal += 1
-
-    fetchedTotal += fetched
     savedTotal += saved
-    regionResults.push({ key: region.key, city: region.city, fetched, saved, error })
+    regionResults.push({ key: region.key, city: region.city, fetched, saved, error, complete })
   }
 
-  const status: TbankCollectResult["status"] =
-    failedTotal === 0 ? "SUCCEEDED" : failedTotal === regions.length ? "FAILED" : "PARTIAL"
+  const status: TbankCollectResult["status"] = completeTotal === regions.length
+    ? "SUCCEEDED"
+    : completeTotal === 0
+      ? "FAILED"
+      : "PARTIAL"
 
   await finishFuelImportRun(run.id, { status, fetched: fetchedTotal, upserted: savedTotal, failed: failedTotal })
 

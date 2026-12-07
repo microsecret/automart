@@ -13,10 +13,32 @@ import { createFuelImportRun, finishFuelImportRun, logFuelRunEvent, upsertImport
  * медиана, чтобы карта не оставалась пустой там, где отмечали мало.
  */
 
-const GDEZAPRAVKA_STATIONS_API = "https://gdezapravka.ru/api/stations"
-const GDEZAPRAVKA_PRICES_API = "https://gdezapravka.ru/api/prices"
+const DEFAULT_GDEZAPRAVKA_BASE = "https://gdezapravka.ru"
 const STATIONS_LIMIT = 2000
 const DEFAULT_PAUSE_MS = 1_200
+
+/* Проверка «источник вообще жив» перед обходом регионов.
+
+   Домен ГдеЗаправки сломался на уровне делегирования: оба её неймсервера
+   отвечают REFUSED на запрос A-записи, и браузер не открывает даже
+   главную. Раньше это выяснялось тринадцать раз подряд — по разу на
+   каждый регион, — и в админке прогон выглядел как «13 ошибок, все
+   регионы не ответили», хотя запросов к источнику не было ни одного:
+   имя не разрешалось. Одна проверка отделяет «источник мёртв» от
+   «регион не ответил» и не тратит двадцать минут на повторы. */
+const PROBE_TIMEOUT_MS = 8_000
+
+/**
+ * Базовый адрес источника.
+ *
+ * Задан переменной окружения, потому что домен уже переезжал на запасной
+ * (`t.gdezapravka.ru` в их новостях) и может переехать снова. Переключить
+ * адрес без выпуска новой сборки дешевле, чем ждать релиза.
+ */
+function gdezapravkaBaseUrl(): string {
+  const configured = process.env.FUEL_GDEZAPRAVKA_BASE_URL?.trim()
+  return (configured || DEFAULT_GDEZAPRAVKA_BASE).replace(/\/+$/, "")
+}
 
 /* Коды марок источника — строчные; у нас они внутренние коды площадки. */
 const GDEZAPRAVKA_FUEL_MAP: Readonly<Record<string, string>> = {
@@ -195,22 +217,70 @@ export type GdezapravkaCollectOptions = {
   pauseMs?: number
 }
 
+export type GdezapravkaRegionResult = {
+  key: string
+  city: string
+  fetched: number
+  saved: number
+  error: string | null
+  complete?: boolean
+}
+
 export type GdezapravkaCollectResult = {
   runId: string | null
   status: "SUCCEEDED" | "PARTIAL" | "FAILED"
-  regions: Array<{ key: string; city: string; fetched: number; saved: number; error: string | null }>
+  regions: GdezapravkaRegionResult[]
   fetched: number
   saved: number
   failed: number
   message: string | null
+  /** Домен не разрешился или не принял соединение — обход регионов не начинался. */
+  unreachable?: boolean
+}
+
+/**
+ * Быстрая проверка доступности источника.
+ *
+ * Один запрос с одной попыткой и коротким таймаутом: цель — отличить
+ * мёртвый домен от медленного ответа, а не собрать данные. Возвращает
+ * причину отказа, а не бросает: вызывающему нужен текст для админки.
+ */
+export async function probeGdezapravka(timeoutMs: number = PROBE_TIMEOUT_MS): Promise<{ ok: boolean; reason: string | null }> {
+  const base = gdezapravkaBaseUrl()
+  try {
+    const response = await scraperGetText(`${base}/api/stations?bbox=55.60,48.80,56.00,49.60&limit=1`, {
+      headers: { Referer: `${base}/` },
+      timeoutMs,
+      attempts: 1,
+      pauseMs: 1_000,
+    })
+    if (!response.ok) return { ok: false, reason: `источник ответил HTTP ${response.status}` }
+    return { ok: true, reason: null }
+  } catch (caught) {
+    return { ok: false, reason: caught instanceof Error ? caught.message : "источник не принял соединение" }
+  }
 }
 
 export async function collectGdezapravka(options: GdezapravkaCollectOptions = {}): Promise<GdezapravkaCollectResult> {
   const pauseMs = options.pauseMs ?? DEFAULT_PAUSE_MS
   const regions = resolveTargetRegions(options.regionKeys)
+  const base = gdezapravkaBaseUrl()
+
+  /* Сначала — жив ли источник. Мёртвый домен не заслуживает тринадцати
+     записей «регион не ответил»: это один и тот же отказ, повторённый по
+     числу регионов, и он прячет настоящие проблемы. */
+  const probe = await probeGdezapravka()
+  if (!probe.ok) {
+    const run = await createFuelImportRun("GDEZAPRAVKA", 1)
+    const message = `Источник недоступен: ${probe.reason}`
+    await logFuelRunEvent(run.id, { source: "GDEZAPRAVKA", kind: "ERROR", message })
+    await finishFuelImportRun(run.id, { status: "FAILED", fetched: 0, upserted: 0, failed: 1, error: message })
+    return { runId: run.id, status: "FAILED", regions: [], fetched: 0, saved: 0, failed: 1, message, unreachable: true }
+  }
+
   const run = await createFuelImportRun("GDEZAPRAVKA", regions.length)
 
-  const regionResults: GdezapravkaCollectResult["regions"] = []
+  const regionResults: GdezapravkaRegionResult[] = []
   let fetchedTotal = 0
   let savedTotal = 0
   let failedTotal = 0
@@ -219,6 +289,7 @@ export async function collectGdezapravka(options: GdezapravkaCollectOptions = {}
     const region = regions[index]
     let fetched = 0
     let saved = 0
+    let complete = false
     let error: string | null = null
 
     /* Отметка в ленте до запроса: администратор видит, что скрейпер
@@ -227,8 +298,8 @@ export async function collectGdezapravka(options: GdezapravkaCollectOptions = {}
 
     try {
       const bbox = buildBbox(region)
-      const stationsResponse = await scraperGetText(`${GDEZAPRAVKA_STATIONS_API}?bbox=${encodeURIComponent(bbox)}&limit=${STATIONS_LIMIT}`, {
-        headers: { Referer: "https://gdezapravka.ru/" },
+      const stationsResponse = await scraperGetText(`${base}/api/stations?bbox=${encodeURIComponent(bbox)}&limit=${STATIONS_LIMIT}`, {
+        headers: { Referer: `${base}/` },
         pauseMs: Math.max(8_000, pauseMs * 4),
       })
       if (!stationsResponse.ok) throw new Error(`ГдеЗаправка ответил HTTP ${stationsResponse.status}`)
@@ -236,8 +307,8 @@ export async function collectGdezapravka(options: GdezapravkaCollectOptions = {}
       const stations = JSON.parse(stationsResponse.text) as GdezapravkaStation[]
       if (!Array.isArray(stations)) throw new Error("Неожиданный формат списка станций")
 
-      const pricesResponse = await scraperGetText(`${GDEZAPRAVKA_PRICES_API}?bbox=${encodeURIComponent(bbox)}`, {
-        headers: { Referer: "https://gdezapravka.ru/" },
+      const pricesResponse = await scraperGetText(`${base}/api/prices?bbox=${encodeURIComponent(bbox)}`, {
+        headers: { Referer: `${base}/` },
         pauseMs: Math.max(8_000, pauseMs * 4),
       })
       const prices = pricesResponse.ok
@@ -248,6 +319,10 @@ export async function collectGdezapravka(options: GdezapravkaCollectOptions = {}
       const pricesByBrand = prices.brands ?? {}
 
       fetched = stations.length
+      /* Ответ меньше потолка — значит регион отдан целиком. Ровно на
+         потолке источник обрезал список, и по нему нельзя чистить
+         пропавшие точки: они могли не влезть. */
+      complete = stations.length < STATIONS_LIMIT && pricesResponse.ok
       const imported = stations
         .map((raw) => normalizeStation(raw, region.city, pricesByStation, pricesByBrand))
         .filter((station): station is ImportedStation => station !== null)
@@ -260,7 +335,7 @@ export async function collectGdezapravka(options: GdezapravkaCollectOptions = {}
 
     fetchedTotal += fetched
     savedTotal += saved
-    regionResults.push({ key: region.key, city: region.city, fetched, saved, error })
+    regionResults.push({ key: region.key, city: region.city, fetched, saved, error, complete })
 
     if (index < regions.length - 1) {
       await new Promise((resolve) => setTimeout(resolve, pauseMs))

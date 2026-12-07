@@ -1,6 +1,7 @@
 import { scraperGetText } from "@/lib/fuel-scraper-http"
 import { parseReportedPrice } from "@/lib/fuel-price-reports"
-import { resolveTargetRegions, type FuelTargetRegion } from "@/lib/fuel-target-regions"
+import { resolveTargetRegions } from "@/lib/fuel-target-regions"
+import { collectRegionCells } from "@/lib/fuel-region-cells"
 import { createFuelImportRun, finishFuelImportRun, logFuelRunEvent, upsertImportedStations, type ImportedStation } from "@/lib/fuel-import-store"
 
 /**
@@ -8,14 +9,31 @@ import { createFuelImportRun, finishFuelImportRun, logFuelRunEvent, upsertImport
  *
  * Источник отдаёт готовый список точек с ценами и наличием одним запросом
  * по прямоугольнику: /api/stations?lat1=&lon1=&lat2=&lon2=. Поэтому сбор
- * города — это один-два запроса, а не обход десятков страниц. Паузы между
+ * города — это один запрос, а не обход десятков страниц. Паузы между
  * запросами и прокси-пул защищают от блокировки.
+ *
+ * Два потолка источника пришлось учитывать явно. Прямоугольник длиннее
+ * тринадцати градусов он не принимает вовсе: отвечает HTTP 400 с телом
+ * `bbox_too_large`. А на шести тысячах станций обрезает ответ — и молча,
+ * без признака обрезки. Раньше регион запрашивался целиком, и оба
+ * случая выглядели одинаково: «Частично» в админке, 1 ошибка в прогоне и
+ * потерянные заправки. Теперь регион идёт клетками, а клетка, упёршаяся
+ * в шеститысячный потолок, дробится на четверти.
  *
  * Данные складываются в FuelStationImport и FuelPriceImport — отдельно от
  * отметок водителей, чтобы импортированная цена не смешивалась с живой.
  */
 
 const GDEBENZ_API = "https://gdebenz.ru/api/stations"
+
+/* Потолок стороны прямоугольника: на 13 градусах источник ещё отвечает,
+   на 14 — уже 400. Двенадцать оставляют запас на округление координат. */
+const GDEBENZ_MAX_SPAN_DEGREES = 12
+
+/* Потолок выдачи: ответ ровно на шесть тысяч станций — это признак
+   обрезки, а не совпадение. Ровно столько пришло на прямоугольнике
+   12 × 12 градусов, и в базе после такого прогона недосчитывались точек. */
+const GDEBENZ_MAX_ITEMS = 6_000
 
 /** Целевые города и области — общий список для всех источников. */
 export const GDEBENZ_TARGET_REGIONS = resolveTargetRegions()
@@ -97,12 +115,19 @@ function normalizeStation(raw: RawGdebenzStation, city: string): ImportedStation
   }
 }
 
-function buildStationsUrl(region: FuelTargetRegion) {
+/* Границы клетки источник приводит к двум знакам после запятой.
+
+   Нарезка даёт 71.66667, а API отвечает 301 на канонический адрес с
+   71.70 — и без перехода по редиректу ответом приходила пустая страница.
+   Округляем наружу сами: клетки на стыке перекрываются на сотую градуса,
+   дубли отсеиваются по osm_id, зато лишнего перехода на каждую клетку
+   нет. Внутрь округлять нельзя — между клетками остались бы дыры. */
+function buildStationsUrl(box: { lat1: number; lon1: number; lat2: number; lon2: number }) {
   const params = new URLSearchParams({
-    lat1: region.lat1.toFixed(5),
-    lon1: region.lon1.toFixed(5),
-    lat2: region.lat2.toFixed(5),
-    lon2: region.lon2.toFixed(5),
+    lat1: (Math.floor(box.lat1 * 100) / 100).toFixed(2),
+    lon1: (Math.floor(box.lon1 * 100) / 100).toFixed(2),
+    lat2: (Math.ceil(box.lat2 * 100) / 100).toFixed(2),
+    lon2: (Math.ceil(box.lon2 * 100) / 100).toFixed(2),
   })
   return `${GDEBENZ_API}?${params.toString()}`
 }
@@ -114,16 +139,20 @@ export type GdebenzCollectOptions = {
   pauseMs?: number
 }
 
+export type GdebenzRegionResult = {
+  key: string
+  city: string
+  fetched: number
+  saved: number
+  error: string | null
+  /** Все клетки региона ответили, и ни одна не упёрлась в потолок выдачи. */
+  complete: boolean
+}
+
 export type GdebenzCollectResult = {
   runId: string
   status: "SUCCEEDED" | "PARTIAL" | "FAILED"
-  regions: Array<{
-    key: string
-    city: string
-    fetched: number
-    saved: number
-    error: string | null
-  }>
+  regions: GdebenzRegionResult[]
   fetched: number
   saved: number
   failed: number
@@ -142,15 +171,17 @@ export async function collectGdebenz(options: GdebenzCollectOptions = {}): Promi
 
   const run = await createFuelImportRun("GDEBENZ", regions.length)
 
-  const regionResults: GdebenzCollectResult["regions"] = []
+  const regionResults: GdebenzRegionResult[] = []
   let fetchedTotal = 0
   let savedTotal = 0
   let failedTotal = 0
+  let completeTotal = 0
 
   for (let index = 0; index < regions.length; index += 1) {
     const region = regions[index]
     let fetched = 0
     let saved = 0
+    let complete = false
     let error: string | null = null
 
     /* Отметка в ленте до запроса: администратор видит, что скрейпер
@@ -158,20 +189,58 @@ export async function collectGdebenz(options: GdebenzCollectOptions = {}): Promi
     await logFuelRunEvent(run.id, { source: "GDEBENZ", kind: "REGION", city: region.city, message: `Собираем ${region.city}` })
 
     try {
-      const response = await scraperGetText(buildStationsUrl(region), {
-        headers: { Referer: "https://gdebenz.ru/" },
-        pauseMs: Math.max(8_000, pauseMs * 4),
+      const collected = await collectRegionCells<ImportedStation>({
+        box: region,
+        maxSpanDegrees: GDEBENZ_MAX_SPAN_DEGREES,
+        maxItems: GDEBENZ_MAX_ITEMS,
+        maxDepth: 3,
+        /* Внутренняя пауза меньше межрегиональной: клетки одного региона —
+           это один город, и держать между ними полторы секунды незачем.
+           Прокси-пул всё равно разводит запросы по адресам. */
+        delayMs: Math.max(400, Math.min(pauseMs, 1_500)),
+        keyOf: (station) => station.sourceId,
+        onCell: ({ index: cellIndex, items, total }) => logFuelRunEvent(run.id, {
+          source: "GDEBENZ",
+          kind: "REGION",
+          city: region.city,
+          message: `${region.city}: клетка ${cellIndex}, точек ${items}, всего ${total}`,
+        }),
+        fetchCell: async (cell) => {
+          const response = await scraperGetText(buildStationsUrl(cell), {
+            headers: { Referer: "https://gdebenz.ru/" },
+            pauseMs: Math.max(8_000, pauseMs * 4),
+          })
+          if (!response.ok) throw new Error(`Источник ответил HTTP ${response.status}`)
+
+          const payload = JSON.parse(response.text) as RawGdebenzStation[]
+          if (!Array.isArray(payload)) throw new Error("Неожиданный формат ответа источника")
+
+          const stations = payload
+            .map((raw) => normalizeStation(raw, region.city))
+            .filter((station): station is ImportedStation => station !== null)
+
+          return {
+            items: stations,
+            /* Ровно потолок — значит источник обрезал ответ, и в клетке
+               наверняка есть ещё точки. */
+            saturated: payload.length >= GDEBENZ_MAX_ITEMS,
+          }
+        },
       })
-      if (!response.ok) throw new Error(`Источник ответил HTTP ${response.status}`)
 
-      const payload = JSON.parse(response.text) as RawGdebenzStation[]
-      if (!Array.isArray(payload)) throw new Error("Неожиданный формат ответа источника")
+      fetched = collected.items.length
+      complete = collected.complete
+      if (complete) completeTotal += 1
 
-      fetched = payload.length
-      const stations = payload
-        .map((raw) => normalizeStation(raw, region.city))
-        .filter((station): station is ImportedStation => station !== null)
-      saved = await upsertImportedStations(stations, run.id)
+      saved = await upsertImportedStations(collected.items, run.id)
+
+      if (!complete) {
+        error = collected.errors.length
+          ? `Неполный ответ: ${collected.errors[0]}`
+          : `Источник обрезал ответ (клеток ${collected.cells}, обрезано ${collected.saturatedCells})`
+        failedTotal += 1
+        await logFuelRunEvent(run.id, { source: "GDEBENZ", kind: "ERROR", city: region.city, message: error })
+      }
     } catch (caught) {
       error = caught instanceof Error ? caught.message : "Не удалось собрать регион"
       failedTotal += 1
@@ -180,14 +249,22 @@ export async function collectGdebenz(options: GdebenzCollectOptions = {}): Promi
 
     fetchedTotal += fetched
     savedTotal += saved
-    regionResults.push({ key: region.key, city: region.city, fetched, saved, error })
+    regionResults.push({ key: region.key, city: region.city, fetched, saved, error, complete })
 
     if (index < regions.length - 1) {
       await new Promise((resolve) => setTimeout(resolve, pauseMs))
     }
   }
 
-  const status: GdebenzCollectResult["status"] = failedTotal === 0 ? "SUCCEEDED" : failedTotal === regions.length ? "FAILED" : "PARTIAL"
+  /* Статус считается по полным регионам, а не по числу ошибок. Регион,
+     собранный клетками с одной сорванной клеткой, — это PARTIAL: данные
+     пришли, но утверждать их полноту нельзя. */
+  const status: GdebenzCollectResult["status"] = completeTotal === regions.length
+    ? "SUCCEEDED"
+    : completeTotal === 0
+      ? "FAILED"
+      : "PARTIAL"
+
   await finishFuelImportRun(run.id, {
     status,
     fetched: fetchedTotal,

@@ -142,6 +142,10 @@ export const SYNC_RUN_STATUS: Record<string, StatusDescriptor> = {
   PARTIAL: { label: "Частично", tone: "pending" },
   FAILED: { label: "Ошибка", tone: "critical" },
   RUNNING: { label: "Выполняется", tone: "active" },
+  /* Источник не запускался: нет ключа или адреса. Это не «ошибка» и не
+     «частично» — данных от него не ждали, и красная строка каждые
+     пятнадцать минут только приучала бы не смотреть на журнал. */
+  NOT_CONFIGURED: { label: "Не настроен", tone: "neutral" },
 }
 
 /** Платёжный заказ. */

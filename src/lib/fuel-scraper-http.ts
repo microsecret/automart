@@ -2,19 +2,30 @@ import https from "node:https"
 import zlib from "node:zlib"
 import type { IncomingHttpHeaders } from "node:http"
 import { HttpsProxyAgent } from "https-proxy-agent"
+import { Socks5Agent } from "@/lib/socks5-agent"
 import { randomUserAgent } from "@/lib/user-agents"
 
 /**
- * Исходящие запросы скрейпера АЗС через пул HTTP CONNECT-прокси.
+ * Исходящие запросы скрейпера АЗС через пул прокси.
  *
  * Источники (ГдеБЕНЗ и другие) закрыты DDoS-Guard и следят за частотой
  * обращений с одного адреса. Запросы идут через общий пул прокси с
  * ротацией: каждый адрес перезагружается раз в две минуты, на смену IP
  * приходится обрыв в несколько секунд. Поэтому соединения не держатся
  * keep-alive, а при сбое делается пауза и повтор с другого адреса.
+ *
+ * Провайдер отдаёт каждый адрес двумя протоколами — HTTP CONNECT и
+ * SOCKS5. Поддерживаются оба: формат записи пула `host:port:user:pass`
+ * означает HTTP, `socks5:host:port:user:pass` или
+ * `socks5://user:pass@host:port` — SOCKS5. Второй протокол бесполезен,
+ * пока работает первый, но он же остаётся запасным ходом, если сеть
+ * начнёт резать CONNECT.
  */
 
+type ProxyProtocol = "http" | "socks5"
+
 type ProxyEndpoint = {
+  protocol: ProxyProtocol
   host: string
   port: number
   username: string
@@ -79,13 +90,51 @@ function parseProxyEntry(rawEntry: string, index: number): ProxyEndpoint {
   const entry = rawEntry.trim()
   if (!entry) throw new Error(`Пустая запись прокси №${index + 1}`)
 
-  const [host, portText, username, ...passwordParts] = entry.split(":")
+  const invalid = () => new Error(
+    `Прокси №${index + 1} должен иметь формат host:port:user:password, ` +
+    `socks5:host:port:user:password или socks5://user:password@host:port`,
+  )
+
+  /* Форма URL — удобнее, когда пароль содержит двоеточие или собаку. */
+  const urlMatch = entry.match(/^(https?|socks5h?):\/\/(.+)$/i)
+  if (urlMatch) {
+    const protocol: ProxyProtocol = urlMatch[1].toLowerCase().startsWith("socks") ? "socks5" : "http"
+    let parsed: URL
+    try {
+      parsed = new URL(entry)
+    } catch {
+      throw invalid()
+    }
+    const port = Number(parsed.port)
+    if (!parsed.hostname || !Number.isInteger(port) || port < 1 || port > 65_535 || !parsed.username || !parsed.password) {
+      throw invalid()
+    }
+    return {
+      protocol,
+      host: parsed.hostname,
+      port,
+      username: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password),
+    }
+  }
+
+  /* Форма «протокол:host:port:user:pass» — так удобнее держать пул одной
+     строкой: у HTTP и SOCKS5 один и тот же адрес, различается префикс. */
+  let protocol: ProxyProtocol = "http"
+  let rest = entry
+  const prefix = entry.match(/^(socks5h?|https?):(?!\/\/)(.+)$/i)
+  if (prefix) {
+    protocol = prefix[1].toLowerCase().startsWith("socks") ? "socks5" : "http"
+    rest = prefix[2]
+  }
+
+  const [host, portText, username, ...passwordParts] = rest.split(":")
   const port = Number(portText)
   const password = passwordParts.join(":")
   if (!host || /\s/.test(host) || !Number.isInteger(port) || port < 1 || port > 65_535 || !username || !password) {
-    throw new Error(`Прокси №${index + 1} должен иметь формат host:port:user:password`)
+    throw invalid()
   }
-  return { host, port, username, password }
+  return { protocol, host, port, username, password }
 }
 
 function configuredProxyEndpoints(): ProxyEndpoint[] {
@@ -100,20 +149,29 @@ function connectionCap() {
 }
 
 function buildAgent(proxy: ProxyEndpoint) {
+  /* Без keep-alive: прокси перезагружается каждые две минуты, и удержанный
+     сокет всё равно оборвётся. Свежее соединение на каждый запрос чуть
+     медленнее, но не требует пересоздания после обрыва. */
+  const agentOptions = {
+    keepAlive: false,
+    maxSockets: connectionCap(),
+    maxTotalSockets: connectionCap(),
+    timeout: DEFAULT_TIMEOUT_MS,
+  }
+
+  if (proxy.protocol === "socks5") {
+    return new Socks5Agent(
+      { host: proxy.host, port: proxy.port, username: proxy.username, password: proxy.password },
+      agentOptions,
+    )
+  }
+
   const proxyUrl = new URL("http://proxy.invalid")
   proxyUrl.hostname = proxy.host
   proxyUrl.port = String(proxy.port)
   proxyUrl.username = proxy.username
   proxyUrl.password = proxy.password
-  return new HttpsProxyAgent(proxyUrl, {
-    /* Без keep-alive: прокси перезагружается каждые две минуты, и
-       удержанный сокет всё равно оборвётся. Свежее соединение на каждый
-       запрос чуть медленнее, но не требует пересоздания после обрыва. */
-    keepAlive: false,
-    maxSockets: connectionCap(),
-    maxTotalSockets: connectionCap(),
-    timeout: DEFAULT_TIMEOUT_MS,
-  })
+  return new HttpsProxyAgent(proxyUrl, agentOptions)
 }
 
 type AgentState = {
@@ -282,10 +340,19 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  */
 export async function scraperGetText(
   url: string,
-  options: { headers?: Record<string, string>; timeoutMs?: number; pauseMs?: number } = {},
+  options: { headers?: Record<string, string>; timeoutMs?: number; pauseMs?: number; attempts?: number; direct?: boolean } = {},
 ): Promise<ScraperHttpResponse> {
   const target = new URL(url)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  /* Число попыток.
+
+     По умолчанию — как раньше, четыре повтора: источник может моргнуть
+     на смене IP прокси, и терять из-за этого город незачем. Но бывают
+     запросы, где повторы вредны: проверка «источник жив» должна упасть
+     за секунды, а не ждать минуту, и один лишний город после отказа
+     источника только приближает блокировку. Для них передаётся
+     attempts: 1. */
+  const attempts = Math.max(1, Math.min(options.attempts ?? MAX_RETRIES_PER_REQUEST + 1, MAX_RETRIES_PER_REQUEST + 1))
   /* Провайдер просит сбрасывать TCP полным пересозданием подключения с
      паузой 10-15 секунд. Меньше не ставим, даже если вызывающий передал
      короче: иначе счётчик соединений не успеет обнулиться. */
@@ -311,39 +378,87 @@ export async function scraperGetText(
     ...options.headers,
   }
 
-  const agents = candidateAgents()
+  /* Прокси — не универсальный маршрут.
+
+     ГдеБЕНЗ и ГдеЗаправка закрыты защитой, которая смотрит на частоту с
+     адреса, и им прокси нужны. А Т-Банк на запрос через провайдера не
+     отвечает вовсе — проверено на всех четырёх адресах: соединение
+     устанавливается, ответа нет, curl отваливается по таймауту, а с
+     сервера напрямую тот же запрос приходит за секунду. Источник, которому
+     прокси мешает, должен уметь попросить прямое соединение. */
+  const agents = options.direct ? [directAgent()] : candidateAgents()
   let lastError: unknown
 
-  for (let attempt = 0; attempt <= MAX_RETRIES_PER_REQUEST; attempt += 1) {
-    const agent = agents[Math.min(attempt, agents.length - 1)]
-    const state = agentStates().find((entry) => entry.agent === agent)
-    /* Каждый повтор — новый User-Agent: один и тот же адрес с разными
-       агентами выглядит как разные устройства, а не как робот с одной
-       подписью. */
-    const headers = { ...baseHeaders, "User-Agent": randomUserAgent() }
+  /* Редиректы.
+
+     ГдеБЕНЗ приводит координаты прямоугольника к двум знакам после
+     запятой и отвечает 301 на канонический адрес: нарезка даёт границу
+     71.66667, а источник переписывает запрос в 71.70. Без перехода
+     ответом приходила пустая страница с кодом 301 — регион «не отвечал»,
+     хотя источник был жив. Три перехода хватает: цепочки длиннее —
+     признак защиты, а не адреса. */
+  let currentUrl = target
+  for (let hop = 0; hop <= 3; hop += 1) {
+    const result = await fetchWithRetries(currentUrl, agents, baseHeaders, timeoutMs, pauseMs, attempts)
+    const location = result.headers.location
+    const isRedirect = [301, 302, 303, 307, 308].includes(result.status) && typeof location === "string" && location
+    if (!isRedirect) return result
     try {
-      const result = await performRequestOnce(target, agent, "GET", headers, timeoutMs)
-      if (state) markSuccess(state)
+      currentUrl = new URL(location, currentUrl)
+    } catch {
       return result
-    } catch (error) {
-      lastError = error
-      if (state) markFailure(state)
-      if (attempt < MAX_RETRIES_PER_REQUEST) {
-        /* Исчерпанный лимит лечится не повтором, а ожиданием: короткие
-           попытки держат счётчик соединений занятым, и прокси не оживает.
-           Обычный обрыв на смене IP — наоборот, проходит за секунды. */
-        const limitReached = isConnectionLimitError(error)
-        if (limitReached) {
-          console.warn("Fuel scraper: лимит соединений прокси исчерпан, пауза 5 минут")
-          /* Пул пересоздаётся: агенты держат сокеты, которые провайдер
-             уже считает мёртвыми, и повтор на том же агенте упрётся в них
-             снова. Полное пересоздание — то, что провайдер и просит. */
-          resetProxyPool()
-        }
-        await sleep(limitReached ? CONNECTION_LIMIT_PAUSE_MS : pauseMs)
-      }
     }
   }
 
   throw lastError instanceof Error ? lastError : new Error("Не удалось получить ответ источника")
+
+  /**
+   * Запрос с повторами по пулу.
+   *
+   * Вынесен из цикла редиректов, чтобы номер попытки не путался с
+   * номером перехода: три перехода и пять попыток — это не пятнадцать
+   * обращений к источнику, а максимум три и пять.
+   */
+  async function fetchWithRetries(
+    target: URL,
+    agents: https.Agent[],
+    baseHeaders: Record<string, string>,
+    timeoutMs: number,
+    pauseMs: number,
+    attempts: number,
+  ): Promise<ScraperHttpResponse> {
+    lastError = undefined
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      const agent = agents[Math.min(attempt, agents.length - 1)]
+      const state = agentStates().find((entry) => entry.agent === agent)
+      /* Каждый повтор — новый User-Agent: один и тот же адрес с разными
+         агентами выглядит как разные устройства, а не как робот с одной
+         подписью. */
+      const headers = { ...baseHeaders, "User-Agent": randomUserAgent() }
+      try {
+        const result = await performRequestOnce(target, agent, "GET", headers, timeoutMs)
+        if (state) markSuccess(state)
+        return result
+      } catch (error) {
+        lastError = error
+        if (state) markFailure(state)
+        if (attempt < attempts - 1) {
+          /* Исчерпанный лимит лечится не повтором, а ожиданием: короткие
+             попытки держат счётчик соединений занятым, и прокси не оживает.
+             Обычный обрыв на смене IP — наоборот, проходит за секунды. */
+          const limitReached = isConnectionLimitError(error)
+          if (limitReached) {
+            console.warn("Fuel scraper: лимит соединений прокси исчерпан, пауза 5 минут")
+            /* Пул пересоздаётся: агенты держат сокеты, которые провайдер
+               уже считает мёртвыми, и повтор на том же агенте упрётся в них
+               снова. Полное пересоздание — то, что провайдер и просит. */
+            resetProxyPool()
+          }
+          await sleep(limitReached ? CONNECTION_LIMIT_PAUSE_MS : pauseMs)
+        }
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Не удалось получить ответ источника")
+  }
 }
