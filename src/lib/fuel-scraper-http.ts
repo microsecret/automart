@@ -331,6 +331,22 @@ function performRequestOnce(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/* Статусы, которые имеет смысл повторить с другого адреса.
+
+   502 приходит не от источника, а от прокси: он не смог достучаться до
+   цели, и следующий адрес обычно отвечает нормально. То же с 503/504 и
+   с 429: источник просит сбавить частоту, а не запрещает навсегда.
+   403 — блокировка по адресу: другой адрес из пула ещё не заблокирован.
+
+   400 и 404 сюда не входят: неверный прямоугольник или несуществующий
+   путь не исправятся повтором, а каждый лишний запрос только тратит
+   соединения провайдера. */
+function isRetryableStatus(status: number): boolean {
+  return status === 403 || status === 408 || status === 429
+    || status === 500 || status === 502 || status === 503 || status === 504
+    || (status >= 520 && status <= 524)
+}
+
 /**
  * GET-запрос текста через прокси-пул с повторами.
  *
@@ -437,6 +453,16 @@ export async function scraperGetText(
       const headers = { ...baseHeaders, "User-Agent": randomUserAgent() }
       try {
         const result = await performRequestOnce(target, agent, "GET", headers, timeoutMs)
+        if (isRetryableStatus(result.status) && attempt < attempts - 1) {
+          /* Ответ 502/503 означает, что запрос не дошёл до источника:
+             адрес прокси сломан, а не данные. Меняем адрес и повторяем
+             сразу — десять секунд ожидания здесь нужны провайдеру только
+             при обрыве TCP, а не при отказе шлюза. */
+          if (state) markFailure(state)
+          lastError = new Error(`Источник ответил HTTP ${result.status}`)
+          await sleep(Math.min(pauseMs, 3_000))
+          continue
+        }
         if (state) markSuccess(state)
         return result
       } catch (error) {
