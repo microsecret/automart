@@ -23,6 +23,9 @@ const BATCH_SIZE = 5
 
 export type { BroadcastAudience }
 
+/** Кнопка под сообщением. Ведёт наружу — на сайт или в мини-приложение. */
+export type BroadcastButton = { text: string; url: string }
+
 export type BroadcastResult = {
   audience: BroadcastAudience
   total: number
@@ -33,21 +36,42 @@ export type BroadcastResult = {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Каждая кнопка — отдельный ряд: в узком экране телефона они не сжимаются. */
+function buildInlineKeyboard(buttons: BroadcastButton[] | undefined) {
+  if (!buttons?.length) return undefined
+  return {
+    inline_keyboard: buttons.map((button) => [{ text: button.text, url: button.url }]),
+  }
+}
+
 export async function sendTelegramBroadcast(input: {
   text: string
   audience: BroadcastAudience
   /** Ограничение на число получателей — для пробной отправки. */
   limit?: number
+  /** Пропустить первых получателей: большая база уходит несколькими пачками. */
+  skip?: number
+  /** Кнопки под сообщением: карта, сайт, пересылка. */
+  buttons?: BroadcastButton[]
   /** Кто отправил: рассылка доступна нескольким администраторам. */
   sentBy?: { id?: string | null; name?: string | null }
 }): Promise<BroadcastResult> {
   const text = input.text.trim()
   if (!text) throw new Error("Пустое сообщение")
 
+  /* Telegram не примет ни непроверенную ссылку, ни слишком длинную
+     подпись — и молча отклонит всю пачку. Проверяем до первого запроса:
+     ошибка одного получателя не должна выглядеть как ошибка всех. */
+  for (const button of input.buttons ?? []) {
+    if (!/^https:\/\//i.test(button.url)) throw new Error(`Кнопка «${button.text}» должна вести по https`)
+    if (button.text.length > 64) throw new Error(`Подпись кнопки длиннее 64 символов: «${button.text}»`)
+  }
+
   const contacts = await prisma.telegramContact.findMany({
     where: audienceWhere(input.audience),
     select: { telegramId: true },
     orderBy: { lastSeenAt: "desc" },
+    ...(input.skip ? { skip: input.skip } : {}),
     ...(input.limit ? { take: input.limit } : {}),
   })
 
@@ -55,6 +79,7 @@ export async function sendTelegramBroadcast(input: {
   let blocked = 0
   let failed = 0
   const now = new Date()
+  const keyboard = buildInlineKeyboard(input.buttons)
 
   for (let index = 0; index < contacts.length; index += BATCH_SIZE) {
     const batch = contacts.slice(index, index + BATCH_SIZE)
@@ -68,6 +93,7 @@ export async function sendTelegramBroadcast(input: {
           // Ссылки в тексте не разворачиваются: превью растягивает рассылку
           // и часто подтягивает не ту картинку.
           disable_web_page_preview: true,
+          ...(keyboard ? { reply_markup: keyboard } : {}),
         })
         delivered += 1
         await prisma.telegramContact.updateMany({
