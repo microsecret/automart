@@ -888,8 +888,16 @@ async function requestImportedStations(coordinates: Coordinates, radius: number)
       latitude: { gte: coordinates.latitude - latitudeDelta, lte: coordinates.latitude + latitudeDelta },
       longitude: { gte: coordinates.longitude - longitudeDelta, lte: coordinates.longitude + longitudeDelta },
     },
+    /* Свежие — первыми: если лимит всё же сработает, человек увидит
+       заправки с актуальными ценами, а не случайную выборку.
+       
+       Сам лимит поднят с шестисот: в радиус Москвы попадает больше
+       полутора тысяч импортированных точек, и прежний потолок отдавал
+       карте меньше половины — заправки были в базе, но на карте не
+       появлялись. */
+    orderBy: { updatedAt: "desc" },
     include: { prices: true },
-    take: 600,
+    take: 3_000,
   })
 
   return rows.map((row) => {
