@@ -247,6 +247,7 @@ function performRequestOnce(
   method: "GET",
   headers: Record<string, string>,
   timeoutMs: number,
+  ca?: string[],
 ): Promise<ScraperHttpResponse> {
   return new Promise((resolve, reject) => {
     /* Единая точка завершения — как в authorized-source-http: обрыв посреди
@@ -260,7 +261,13 @@ function performRequestOnce(
       if (!request.destroyed) request.destroy(error)
       reject(error)
     }
-    const request = https.request(url, { method, agent, headers, family: 4 }, (response) => {
+    const request = https.request(url, {
+      method,
+      agent,
+      headers,
+      family: 4,
+      ...(ca && ca.length ? { ca } : {}),
+    }, (response) => {
       // on, а не once: после обрыва событие error может прийти не один раз.
       response.on("error", fail)
       response.once("aborted", () => fail(new Error("Источник оборвал ответ")))
@@ -356,7 +363,15 @@ function isRetryableStatus(status: number): boolean {
  */
 export async function scraperGetText(
   url: string,
-  options: { headers?: Record<string, string>; timeoutMs?: number; pauseMs?: number; attempts?: number; direct?: boolean } = {},
+  options: {
+    headers?: Record<string, string>
+    timeoutMs?: number
+    pauseMs?: number
+    attempts?: number
+    direct?: boolean
+    /** Дополнительные корневые сертификаты PEM (см. Т-Банк). */
+    ca?: string[]
+  } = {},
 ): Promise<ScraperHttpResponse> {
   const target = new URL(url)
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -415,7 +430,7 @@ export async function scraperGetText(
      признак защиты, а не адреса. */
   let currentUrl = target
   for (let hop = 0; hop <= 3; hop += 1) {
-    const result = await fetchWithRetries(currentUrl, agents, baseHeaders, timeoutMs, pauseMs, attempts)
+    const result = await fetchWithRetries(currentUrl, agents, baseHeaders, timeoutMs, pauseMs, attempts, options.ca)
     const location = result.headers.location
     const isRedirect = [301, 302, 303, 307, 308].includes(result.status) && typeof location === "string" && location
     if (!isRedirect) return result
@@ -442,6 +457,7 @@ export async function scraperGetText(
     timeoutMs: number,
     pauseMs: number,
     attempts: number,
+    ca?: string[],
   ): Promise<ScraperHttpResponse> {
     lastError = undefined
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -452,7 +468,7 @@ export async function scraperGetText(
          подписью. */
       const headers = { ...baseHeaders, "User-Agent": randomUserAgent() }
       try {
-        const result = await performRequestOnce(target, agent, "GET", headers, timeoutMs)
+        const result = await performRequestOnce(target, agent, "GET", headers, timeoutMs, ca)
         if (isRetryableStatus(result.status) && attempt < attempts - 1) {
           /* Ответ 502/503 означает, что запрос не дошёл до источника:
              адрес прокси сломан, а не данные. Меняем адрес и повторяем

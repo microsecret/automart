@@ -1,3 +1,5 @@
+import fs from "node:fs"
+import path from "node:path"
 import { scraperGetText } from "@/lib/fuel-scraper-http"
 import { resolveTargetRegions } from "@/lib/fuel-target-regions"
 import { collectRegionCells } from "@/lib/fuel-region-cells"
@@ -37,6 +39,42 @@ const TBANK_MAX_ITEMS = 300
 const TBANK_MAX_SPAN_DEGREES = 2
 
 const DEFAULT_PAUSE_MS = 400
+
+/* Корневые сертификаты Т-Банка.
+
+   Сертификат сервиса выпущен российским УЦ Минцифры (Russian Trusted
+   Root CA), а в бандл Node этот корень не входит. Node отвечает
+   «self-signed certificate in certificate chain», хотя цепочка валидна:
+   её признаёт системное хранилище российских ОС, но не Mozilla-бандл,
+   на котором стоит Node.
+
+   Поэтому корень читается из файла в репозитории (`ops/fuel/tbank-ca.pem`)
+   и передаётся только запросам Т-Банка. Глобально доверять этому корню
+   незачем: остальные источники живут на обычных сертификатах. Файл —
+   публичные сертификаты, не секрет. */
+const DEFAULT_TBANK_CA_FILES = [
+  path.join(process.cwd(), "ops", "fuel", "tbank-ca.pem"),
+  "/etc/lewheel/fuel/tbank-ca.pem",
+]
+let cachedTbankCa: string[] | null | undefined
+
+function tbankTrustedCa(): string[] | undefined {
+  if (cachedTbankCa !== undefined) return cachedTbankCa ?? undefined
+  const configured = process.env.FUEL_TBANK_CA_FILE?.trim()
+  const candidates = configured ? [configured] : DEFAULT_TBANK_CA_FILES
+  for (const file of candidates) {
+    try {
+      const pem = fs.readFileSync(file, "utf8")
+      if (!pem.includes("BEGIN CERTIFICATE")) continue
+      cachedTbankCa = [pem]
+      return cachedTbankCa
+    } catch {
+      /* Файла нет — попробуем следующий путь. */
+    }
+  }
+  cachedTbankCa = null
+  return undefined
+}
 
 type TbankStation = {
   id?: string
@@ -206,6 +244,10 @@ export async function collectTbank(options: TbankCollectOptions = {}): Promise<T
                соединение устанавливается, ответа нет. Проверено на всех
                четырёх адресах при живом прямом ответе за секунду. */
             direct: true,
+            /* Сертификат банка подписан российским УЦ, которого нет в
+               бандле Node: без явного корня запрос падает на проверке
+               цепочки, хотя она валидна. */
+            ca: tbankTrustedCa(),
           })
           if (!response.ok) throw new Error(`Источник ответил HTTP ${response.status}`)
           const parsed = JSON.parse(response.text) as TbankResponse
