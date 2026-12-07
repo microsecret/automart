@@ -315,12 +315,36 @@ async function pruneOldRunLogs() {
 }
 
 export async function createFuelImportRun(source: string, requested: number) {
+  await closeStaleRuns()
   const run = await prisma.fuelImportRun.create({
     data: { source, status: "RUNNING", requested },
     select: { id: true },
   })
   await pruneOldRunLogs()
   return run
+}
+
+/* Прогон, переживший перезапуск приложения, остаётся в базе со статусом
+   RUNNING навсегда: завершать его некому. В админке это выглядит как
+   «идёт» многочасовой сбор, а следующий прогон уже отработал. Деплой
+   перезапускает службу как раз во время сбора, поэтому такие строки —
+   норма, а не исключение: закрываем их при создании следующего прогона
+   того же источника. */
+const STALE_RUN_AFTER_MS = 30 * 60_000
+
+async function closeStaleRuns() {
+  try {
+    await prisma.fuelImportRun.updateMany({
+      where: { status: "RUNNING", startedAt: { lt: new Date(Date.now() - STALE_RUN_AFTER_MS) } },
+      data: {
+        status: "FAILED",
+        error: "Прогон прерван перезапуском приложения",
+        completedAt: new Date(),
+      },
+    })
+  } catch (error) {
+    console.error("Fuel stale run cleanup failed", error instanceof Error ? error.message : error)
+  }
 }
 
 export async function finishFuelImportRun(
