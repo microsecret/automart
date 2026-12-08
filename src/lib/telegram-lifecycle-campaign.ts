@@ -7,7 +7,14 @@ import { buildWeeklyDigestFor } from "@/lib/telegram-weekly-digest-content"
 import { sendTelegramCampaignPhoto } from "@/lib/telegram-campaign-photo"
 import { isTelegramCampaignWaveActive } from "@/lib/telegram-campaign-lock"
 
-const BATCH_SIZE = 25
+/* Сколько контактов берём за один запуск.
+
+   Раньше было двадцать пять, и волна в две с половиной тысячи человек
+   растягивалась на одиннадцать часов: первые получали сообщение утром,
+   последние — глубоко ночью. Пятьдесят за запуск при проверке раз в
+   минуту проходят ту же волну примерно за сорок пять минут, не
+   ускоряя отправку сверх пяти сообщений в секунду. */
+const BATCH_SIZE = 50
 const SEND_INTERVAL_MS = 200
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const lifecycle = globalThis as typeof globalThis & {
