@@ -15,7 +15,13 @@ import { isTelegramCampaignWaveActive } from "@/lib/telegram-campaign-lock"
    минуту проходят ту же волну примерно за сорок пять минут, не
    ускоряя отправку сверх пяти сообщений в секунду. */
 const BATCH_SIZE = 50
-const SEND_INTERVAL_MS = 200
+/* Темп — пять человек каждые две секунды.
+
+   Раньше сообщения уходили по пять в секунду. Telegram это терпит, но в
+   недельной волне на две с половиной тысячи человек ровный шаг в четыре
+   сотни миллисекунд выглядит спокойнее: пять отправок занимают две
+   секунды, и ни один интервал не проваливается в очередь. */
+const SEND_INTERVAL_MS = 400
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const lifecycle = globalThis as typeof globalThis & {
   lewheelLifecycleRunning?: boolean
