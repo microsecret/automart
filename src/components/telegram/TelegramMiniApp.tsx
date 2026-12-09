@@ -95,6 +95,30 @@ export default function TelegramMiniApp() {
         const result = await signIn("telegram", { initData: webApp.initData, redirect: false })
         if (disposed) return
 
+        /* Пришёл по кнопке с целью — ведём сразу, не задерживая на ленте.
+
+           Для публичных разделов вход не ждём вовсе. Карта заправок и
+           проверка истории открываются без профиля, но редирект стоял
+           после `signIn`, и если вход не удался (новый человек, сбой
+           проверки подписи), он оставался на заглушке вместо карты.
+           Отсюда и статистика: за два дня тысяча заходов в приложение и
+           ни одного открытия карты. */
+        // Explicit Home/Back navigation wins over a start_param retained by
+        // Telegram in initData for the lifetime of this WebView.
+        const returningHome = new URLSearchParams(window.location.search).get("tgHome") === "1"
+        const startRoute = returningHome ? null : resolveStartRoute(webApp.initData, window.location.search)
+        const publicRoute = startRoute !== null && (
+          startRoute.startsWith("/services/fuel-map") || startRoute.startsWith("/services/history-check")
+        )
+        if (startRoute && (result?.ok || publicRoute || !result)) {
+          // Consume the entry instead of keeping a redirecting landing in
+          // history. The return bar must not step into an external predecessor.
+          const destination = new URL(startRoute, window.location.origin)
+          destination.searchParams.set("tgEntry", "1")
+          router.replace(`${destination.pathname}${destination.search}`)
+          return
+        }
+
         if (!result?.ok) {
           /* Вход не прошёл по двум разным причинам, и человеку они
              видятся по-разному: одному сервис незнаком вовсе, другой
@@ -111,19 +135,6 @@ export default function TelegramMiniApp() {
         }
 
         /* Пришёл по кнопке с целью — ведём сразу, не задерживая на ленте. */
-        // Explicit Home/Back navigation wins over a start_param retained by
-        // Telegram in initData for the lifetime of this WebView.
-        const returningHome = new URLSearchParams(window.location.search).get("tgHome") === "1"
-        const startRoute = returningHome ? null : resolveStartRoute(webApp.initData, window.location.search)
-        if (startRoute) {
-          // Consume the entry instead of keeping a redirecting landing in
-          // history. The return bar must not step into an external predecessor.
-          const destination = new URL(startRoute, window.location.origin)
-          destination.searchParams.set("tgEntry", "1")
-          router.replace(`${destination.pathname}${destination.search}`)
-          return
-        }
-
         setStatus("ready")
       } catch {
         if (disposed) return

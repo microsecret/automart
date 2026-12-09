@@ -151,15 +151,27 @@ export async function GET(request: NextRequest) {
       dailyMap.set(day, bucket)
     }
 
-    const daily = [...dailyMap.entries()]
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([date, bucket]) => ({
+    /* Ряд по всем дням периода, а не только по дням с событиями.
+
+       Раньше график собирался из одних непустых дней: последним столбцом
+       стоял последний визит, и владелец читал это как «сбор сломался»,
+       хотя просто два дня никто не заходил. Пустой день — это ноль
+       просмотров, и он должен быть виден. */
+    const days: string[] = []
+    const firstDay = new Date(`${mskDay(since30d)}T00:00:00+03:00`)
+    for (let cursor = firstDay; mskDay(cursor) <= mskDay(now); cursor = new Date(cursor.getTime() + 86_400_000)) {
+      days.push(mskDay(cursor))
+    }
+    const daily = days.map((date) => {
+      const bucket = dailyMap.get(date)
+      return {
         date,
-        visits: bucket.visits,
-        uniqueVisitors: bucket.uniqueVisitors.size,
-        priceReports: bucket.priceReports,
-        availabilityReports: bucket.availabilityReports,
-      }))
+        visits: bucket?.visits ?? 0,
+        uniqueVisitors: bucket?.uniqueVisitors.size ?? 0,
+        priceReports: bucket?.priceReports ?? 0,
+        availabilityReports: bucket?.availabilityReports ?? 0,
+      }
+    })
     const newVisitors7d = [...visitors7d].filter((visitor) => !visitorsBefore7d.has(visitor)).length
     const activeReporters = new Set(
       [...priceReporters, ...availabilityReporters].map((row) => row.userId).filter((value): value is string => Boolean(value)),
