@@ -1,5 +1,7 @@
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { prisma } from "@/lib/prisma"
-import { telegramApi } from "@/lib/telegram"
+import { telegramApi, telegramPhotoApi } from "@/lib/telegram"
 import { scheduleTelegramMessageCleanup } from "@/lib/telegram-message-cleanup"
 import { activatePublicationOrder, recordPublication } from "./publication-access"
 import { KAZAN_PUBLICATION_CHAT, PUBLICATION_ACCESS_PATH, publicationAccessEnabled } from "./publication-plans"
@@ -111,8 +113,12 @@ export async function moderateKazanPublication(input: {
 }
 
 async function sendKazanNotice(chatId: string, text: string) {
-  return telegramApi<{ message_id: number }>("sendPhoto", {
-    chat_id: chatId, photo: `${site}/images/lewheel-kazan-telegram.png`,
+  const filename = "lewheel-kazan-telegram.png"
+  const data = await readFile(join(process.cwd(), "public", "images", filename))
+  return telegramPhotoApi<{ message_id: number }>({
+    chat_id: chatId,
     caption: text, parse_mode: "HTML", reply_markup: buttons,
+  }, {
+    uploads: [{ field: "photo", filename, contentType: "image/png", data }],
   })
 }
