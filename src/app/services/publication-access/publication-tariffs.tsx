@@ -89,7 +89,7 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
           <Stack gap="sm">
             <Text fw={700} c="#f4c5a4">Авторынок Казани</Text>
             <Title order={1}>Тарифы публикаций</Title>
-            <Text maw={680}>Один бесплатный пост в чате и одно бесплатное объявление о транспорте в Казани на сайте каждые 30 дней. Эти слоты расходуются отдельно.</Text>
+            <Text maw={680}>Раз в 30 дней можно бесплатно разместить одно объявление в чате Казани и одно на сайте LeWheel. Мини‑апп использует тот же лимит, что и сайт. Если нужно разместить больше, выберите тариф ниже.</Text>
             <Group gap="sm" mt="xs">
               <Button component={Link} href={createPath} color="gray" variant="white">Подать объявление</Button>
               <Button component="a" href="https://t.me/lewheelbot" variant="white" color="dark">Открыть бота</Button>
@@ -132,7 +132,7 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
                     <Paper withBorder radius="md" p="lg" key={id}>
                       <Stack gap="sm">
                         <Title order={3}>{plan.limit} {scope === "chat" ? "в сутки" : "за 30 дней"}</Title>
-                        <Text size="xl" fw={800}>{withinTelegram ? `${plan.stars} ⭐` : `${plan.rub} ₽`}</Text>
+                        <Text size="xl" fw={800}>{withinTelegram ? `${plan.stars} Telegram Stars` : `${plan.rub} ₽`}</Text>
                         <Button color="teal" disabled={!enabled || status === "loading" || (busy !== null && busy !== id)}
                           loading={busy === id} onClick={() => void buy(id)}>
                           {status === "unauthenticated" ? "Войти и подключить" : "Подключить на 30 дней"}
