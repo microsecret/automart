@@ -10,6 +10,36 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model PublicationUse {
+  key        String   @id
+  scope      String
+  subject    String
+  usedAt     DateTime
+  allowed    Boolean
+  free       Boolean
+  retryAt    DateTime?
+
+  @@index([scope, subject, allowed, usedAt])
+}
+
+model PublicationOrder {
+  id          String   @id
+  userId      String
+  telegramId  String?
+  plan        String
+  scope       String
+  currency    String
+  amount      Int
+  paymentId   String?  @unique
+  checkoutId  String?
+  startsAt    DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([scope, userId, expiresAt])
+  @@index([scope, telegramId, expiresAt])
+}
+
 // User model for authentication and user profiles
 
 model User {

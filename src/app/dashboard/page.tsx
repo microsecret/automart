@@ -550,13 +550,18 @@ function DashboardContent() {
         )}
 
         {tab === "payments" && (
-          <PromotionPanel
-            spentRub={stats.promotionSpentRub}
-            activePromotions={stats.activePromotions}
-            paidCount={stats.promotionPaidCount}
-            orders={data.promotionOrders}
-            onViewListings={() => selectTab("listings")}
-          />
+          <Stack>
+            <Group justify="flex-start">
+              <Button component={Link} href="/services/publication-access" variant="light" color="teal">Тарифы публикаций в Казани</Button>
+            </Group>
+            <PromotionPanel
+              spentRub={stats.promotionSpentRub}
+              activePromotions={stats.activePromotions}
+              paidCount={stats.promotionPaidCount}
+              orders={data.promotionOrders}
+              onViewListings={() => selectTab("listings")}
+            />
+          </Stack>
         )}
 
         {tab === "favorites" && (

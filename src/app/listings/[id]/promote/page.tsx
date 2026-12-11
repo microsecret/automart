@@ -10,6 +10,7 @@ import { AsyncErrorState } from "@/components/ui/AsyncStates"
 import { fetchJson } from "@/lib/api-client"
 import { CHAT_PROMOTION_OPTIONS, PROMOTION_PAYMENT_SUPPORT } from "@/lib/promotion-tariffs"
 import { useTelegramSession } from "@/lib/use-telegram-session"
+import { PUBLICATION_ACCESS_PATH } from "@/lib/publication-plans"
 
 type ListingViewsResponse = { views: number }
 type PromoteResponse = { checkoutUrl: string; orderId: string }
@@ -166,6 +167,9 @@ export default function PromotePage() {
           <ThemeIcon variant="light" color="violet" size={44} radius="md"><IconChartBar size={22} /></ThemeIcon>
           <Stack gap={0}>
             <Text component="h1" c="var(--market-ink)" ff="var(--font-display),sans-serif">Продвижение объявления</Text>
+            <Text component="a" href={PUBLICATION_ACCESS_PATH + (insideMiniApp ? "?from=telegram" : "")} size="sm" c="teal.8">
+              Тарифы самостоятельной публикации в Казани
+            </Text>
             <Text size="xs" c="var(--market-muted)">Выберите частоту публикаций в Telegram</Text>
           </Stack>
         </Group>

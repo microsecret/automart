@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
+import { PublicationLimitError, recordKazanSitePublication } from "@/lib/publication-access"
+import { PUBLICATION_ACCESS_PATH } from "@/lib/publication-plans"
 import { tidyListingTitle, alignTitleWithCatalog } from "@/lib/listing-title"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
@@ -543,7 +545,7 @@ export async function POST(request: NextRequest) {
           data: { price: Math.trunc(normalizedPrice), description: resolvedVehicleDescription },
         })
       }
-      return tx.listing.create({
+      const created = await tx.listing.create({
         data: {
           /* Заголовок приводится к опрятному виду: гасится крик заглавными,
              убираются лишние пробелы, а марка и модель берутся так, как они
@@ -572,11 +574,16 @@ export async function POST(request: NextRequest) {
           user: { select: { id: true, name: true, image: true } },
         },
       })
+      await recordKazanSitePublication(tx, session.user.id, created.vehicle?.location ?? null, created.id)
+      return created
     })
 
     return NextResponse.json(normalizeListing(listing), { status: 201 })
   } catch (error) {
     console.error("Error creating listing:", error)
+    if (error instanceof PublicationLimitError) {
+      return NextResponse.json({ error: error.message, retryAt: error.retryAt, tariffs: PUBLICATION_ACCESS_PATH }, { status: 429 })
+    }
     return NextResponse.json({ error: "Failed to create listing" }, { status: 500 })
   }
 }

@@ -15,7 +15,8 @@ import { getMissingVehiclePublicationRequirements, getVehiclePublicationRequirem
 import type { MarketplaceVehicleType } from "@/lib/vehicleCategories"
 import { useMarketplaceImageUpload } from "@/hooks/useMarketplaceImageUpload"
 import ListingPhotoGrid from "@/components/uploads/ListingPhotoGrid"
-import { fetchJson } from "@/lib/api-client"
+import { ApiClientError, fetchJson } from "@/lib/api-client"
+import { PUBLICATION_ACCESS_PATH } from "@/lib/publication-plans"
 import { parseImages } from "@/lib/format"
 import BrandIcon from "@/components/brands/BrandIcon"
 import styles from "../listing-create-form.module.css"
@@ -117,7 +118,7 @@ function CreateVehicleWorkspace() {
     operatingHours: "", flightHours: "",
     vin: "", serialNumber: "", registrationNumber: "", fuelType: isGarageMode ? "GASOLINE" : "", transmission: isGarageMode ? "AUTOMATIC" : "", bodyType: isGarageMode ? "SEDAN" : "",
     color: "", doors: "", engineVolume: "", power: "", driveType: isGarageMode ? "FWD" : "",
-    condition: isGarageMode ? "EXCELLENT" : "", location: "", description: "",
+    condition: isGarageMode ? "EXCELLENT" : "", location: searchParams.get("city") === "kazan" ? "Казань" : "", description: "",
     vehicleType: "CAR",
     steeringWheel: isGarageMode ? "LEFT" : "", ownersCount: "", documentsStatus: isGarageMode ? "CLEAN" : "",
     damageInfo: isGarageMode ? "NONE" : "", sellerType: isGarageMode ? "OWNER" : "", availability: isGarageMode ? "IN_STOCK" : "",
@@ -517,7 +518,20 @@ function CreateVehicleWorkspace() {
       const listingId = vehicle.listings[0]?.id
       router.push(`/dashboard?tab=listings${listingId ? `&created=${encodeURIComponent(listingId)}` : ""}`)
     } catch (err) {
-      notifications.show({ title: "Ошибка", message: err instanceof Error ? err.message : "Не удалось создать объявление", color: "red" })
+      const quota = err instanceof ApiClientError && err.status === 429
+        && (err.payload as { tariffs?: string } | null)?.tariffs === PUBLICATION_ACCESS_PATH
+      if (quota) {
+        notifications.show({
+          title: "Лимит публикаций", color: "orange", autoClose: false,
+          message: <Stack gap="xs">
+            <Text size="sm">{err.message}</Text>
+            <Button size="xs" color="teal" variant="light" component="a" target={isTelegramMiniApp ? undefined : "_blank"} rel="noopener noreferrer"
+              href={PUBLICATION_ACCESS_PATH + (isTelegramMiniApp ? "?from=telegram" : "")}>Посмотреть тарифы</Button>
+          </Stack>,
+        })
+      } else {
+        notifications.show({ title: "Ошибка", message: err instanceof Error ? err.message : "Не удалось создать объявление", color: "red" })
+      }
     } finally {
       setLoading(false)
     }

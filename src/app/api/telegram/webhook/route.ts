@@ -29,12 +29,16 @@ import { forwardNoticeText, isChannelForward } from "@/lib/telegram-forward-guar
 import { rememberUserChat } from "@/lib/listing-chat-autopost"
 import { moderateTelegramBotUpdate } from "@/lib/telegram-bot-admission"
 import { readLocalPhotos, photoMime } from "@/lib/telegram-photo-files"
+import { handlePublicationCheckout, handlePublicationPayment, moderateKazanPublication, type PublicationCheckout } from "@/lib/telegram-publications"
 
 export const dynamic = "force-dynamic"
 
 type TelegramMessage = {
   new_chat_members?: Array<{ id: number | string; is_bot?: boolean }>
   message_id: number
+  date?: number
+  media_group_id?: string
+  successful_payment?: Parameters<typeof handlePublicationPayment>[0]
   text?: string
   caption?: string
   from?: { id: number | string; is_bot?: boolean; first_name?: string; last_name?: string; username?: string }
@@ -78,7 +82,7 @@ type TelegramCallbackQuery = {
   message?: { message_id: number; chat: { id: number } }
 }
 
-type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallbackQuery; chat_member?: unknown }
+type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallbackQuery; chat_member?: unknown; pre_checkout_query?: PublicationCheckout }
 type TelegramSentMessage = { message_id: number }
 
 const MODERATION_NOTICE_COOLDOWN_MS = 60 * 60 * 1000
@@ -822,6 +826,28 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Telegram webhook payload error:", error)
     return NextResponse.json({ ok: true })
+  }
+
+  if (update.pre_checkout_query && await handlePublicationCheckout(update.pre_checkout_query)) {
+    return NextResponse.json({ ok: true })
+  }
+  const message = update.message
+  if (message?.successful_payment && message.from && await handlePublicationPayment(message.successful_payment, String(message.from.id))) {
+    return NextResponse.json({ ok: true })
+  }
+  if (message?.chat.type === "private" && /^\/paysupport(?:@lewheelbot)?$/i.test(message.text || "")) {
+    await telegramApi("sendMessage", {
+      chat_id: message.chat.id,
+      text: "Если возник вопрос об оплате, напишите в поддержку LeWheel. Укажите дату, тариф и номер заказа. https://lewheel.ru/help/support",
+    })
+    return NextResponse.json({ ok: true })
+  }
+  if (message?.from && !message.is_automatic_forward && hasModeratableContent(message)) {
+    const anonymousAdmin = String(message.sender_chat?.id) === String(message.chat.id)
+    if ((!message.from.is_bot || anonymousAdmin) && await moderateKazanPublication({
+      chatId: String(message.chat.id), userId: String(message.from.id), messageId: message.message_id,
+      sentAt: message.date, album: message.media_group_id, text: message.text, anonymousAdmin,
+    })) return NextResponse.json({ ok: true })
   }
 
   /* Нажатие кнопки: отвечаем сразу, обработку не ждём — Telegram крутит

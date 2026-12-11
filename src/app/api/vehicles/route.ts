@@ -10,6 +10,8 @@ import { getClientIp, rateLimit, rateLimitHeaders } from "@/lib/rate-limit"
 import { normalizeVehicleIdentity, validateVehiclePublication } from "@/lib/vehicle-publication-readiness"
 import { normalizeListingCity } from "@/lib/listing-city"
 import { normalizeListingMake } from "@/lib/listing-make"
+import { PublicationLimitError, recordKazanSitePublication } from "@/lib/publication-access"
+import { PUBLICATION_ACCESS_PATH } from "@/lib/publication-plans"
 
 const TYPE_DETAIL_KEYS: Record<string, Set<string>> = {
   MOTORCYCLE: new Set(["motorcycleType", "finalDrive", "strokeCycle"]),
@@ -514,17 +516,17 @@ export async function POST(request: NextRequest) {
             data: { ...listingData, vehicleId: garageVehicle.id },
             select: { id: true, status: true },
           })
+          await recordKazanSitePublication(tx, session.user.id, normalizedLocation, listing.id)
           const updatedVehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: garageVehicle.id } })
           return { ...updatedVehicle, listings: [listing] }
         })
-      : await prisma.vehicle.create({
-          data: {
-            ...vehicleData,
-            listings: {
-              create: listingData,
-            },
-          },
-          include: { listings: { select: { id: true, status: true } } },
+      : await prisma.$transaction(async (tx) => {
+          const created = await tx.vehicle.create({
+            data: { ...vehicleData, listings: { create: listingData } },
+            include: { listings: { select: { id: true, status: true } } },
+          })
+          await recordKazanSitePublication(tx, session.user.id, normalizedLocation, created.listings[0].id)
+          return created
         })
 
     if (!vehicle) {
@@ -534,6 +536,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(vehicle, { status: 201 })
   } catch (error) {
     console.error("Error creating vehicle:", error)
+    if (error instanceof PublicationLimitError) {
+      return NextResponse.json({ error: error.message, retryAt: error.retryAt, tariffs: PUBLICATION_ACCESS_PATH }, { status: 429 })
+    }
     if (typeof error === "object" && error && "code" in error && error.code === "P2002") {
       return NextResponse.json({ error: "Транспорт с таким VIN уже размещён. Проверьте номер или обратитесь в поддержку." }, { status: 409 })
     }

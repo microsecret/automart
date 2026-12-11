@@ -54,7 +54,7 @@ await api("setWebhook", {
   secret_token: webhookSecret,
   // Membership events are required to remove non-admin bots immediately;
   // callbacks must remain enabled for the existing interactive bot controls.
-  allowed_updates: ["message", "callback_query", "chat_member"],
+  allowed_updates: ["message", "callback_query", "chat_member", "pre_checkout_query"],
   drop_pending_updates: false,
 })
 

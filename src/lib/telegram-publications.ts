@@ -1,0 +1,118 @@
+import { prisma } from "@/lib/prisma"
+import { telegramApi } from "@/lib/telegram"
+import { scheduleTelegramMessageCleanup } from "@/lib/telegram-message-cleanup"
+import { activatePublicationOrder, recordPublication } from "./publication-access"
+import { KAZAN_PUBLICATION_CHAT, PUBLICATION_ACCESS_PATH, publicationAccessEnabled } from "./publication-plans"
+
+const site = "https://lewheel.ru"
+const tariffs = `${site}${PUBLICATION_ACCESS_PATH}`
+const miniApp = "https://t.me/lewheelbot?startapp="
+const buttons = {
+  inline_keyboard: [
+    [{ text: "📲 Подать в мини‑аппе", url: miniApp + "kazan_post" }, { text: "🌐 Подать на сайте", url: `${site}/listings/create/vehicle?city=kazan` }],
+    [{ text: "⭐ Тарифы в Telegram", url: miniApp + "kazan_tariffs" }, { text: "💳 Тарифы на сайте", url: tariffs }],
+  ],
+}
+const caption = [
+  "🚘 <b>Авторынок Казани · правила размещения</b>",
+  "",
+  "🎁 <b>Бесплатно — два отдельных слота</b>",
+  "• 1 объявление в этом чате за 30 дней.",
+  "• 1 объявление о транспорте в Казани на LeWheel за 30 дней.",
+  "Фото с подписью или альбом считаются одним объявлением. Новый бесплатный слот появляется через 30 дней после предыдущего.",
+  "",
+  "📣 <b>Нужно размещать чаще?</b>",
+  "В чате доступны тарифы на 1, 3 или 5 объявлений в сутки. На сайте — пакеты на 5, 15 или 30 объявлений за 30 дней.",
+  "На сайте тарифы от <b>300 ₽</b>, в мини‑аппе — от <b>150 ⭐</b>. Автопродления нет.",
+].join("\n")
+
+type Payment = {
+  invoice_payload?: string
+  currency?: string
+  total_amount?: number
+  telegram_payment_charge_id?: string
+}
+export type PublicationCheckout = Payment & { id: string; from: { id: number | string } }
+
+export async function handlePublicationCheckout(query: PublicationCheckout) {
+  const id = query.invoice_payload?.match(/^pub:([0-9a-f-]{36})$/i)?.[1]
+  if (!id) return false
+  const claim = query.currency === "XTR" && await prisma.publicationOrder.updateMany({
+    where: {
+      id, telegramId: String(query.from.id), startsAt: null, currency: "XTR", amount: query.total_amount ?? -1,
+      OR: [{ checkoutId: null }, { checkoutId: query.id }],
+    },
+    data: { checkoutId: query.id },
+  })
+  const ok = Boolean(claim && claim.count === 1)
+  await telegramApi("answerPreCheckoutQuery", {
+    pre_checkout_query_id: query.id, ok,
+    ...(ok ? {} : { error_message: "Счёт уже обработан или устарел. Откройте тарифы и создайте новый счёт." }),
+  })
+  return true
+}
+
+export async function handlePublicationPayment(payment: Payment, telegramId: string) {
+  const id = payment.invoice_payload?.match(/^pub:([0-9a-f-]{36})$/i)?.[1]
+  if (!id) return false
+  const order = await prisma.publicationOrder.findUnique({ where: { id } })
+  if (order?.currency === "XTR" && order.telegramId === telegramId && order.checkoutId
+    && payment.currency === "XTR" && order.amount === payment.total_amount && payment.telegram_payment_charge_id) {
+    await activatePublicationOrder(id, `xtr:${payment.telegram_payment_charge_id}`)
+  }
+  return true
+}
+
+const adminCache = new Map<string, { admin: boolean; expires: number }>()
+async function isKazanAdmin(userId: string) {
+  const current = adminCache.get(userId)
+  if (current && current.expires > Date.now()) return current.admin
+  if (adminCache.size >= 2000) adminCache.clear()
+  const member = await telegramApi<{ status: string }>("getChatMember", { chat_id: KAZAN_PUBLICATION_CHAT, user_id: userId })
+  const admin = member.status === "administrator" || member.status === "creator"
+  adminCache.set(userId, { admin, expires: Date.now() + 60_000 })
+  return admin
+}
+
+export async function moderateKazanPublication(input: {
+  chatId: string; userId: string; messageId: number; sentAt?: number; album?: string; text?: string; anonymousAdmin: boolean
+}) {
+  if (!publicationAccessEnabled() || input.chatId !== KAZAN_PUBLICATION_CHAT) return false
+  const cutoff = Number(process.env.KAZAN_PUBLICATION_START_AT || 0)
+  if (input.sentAt && input.sentAt < cutoff) return false
+  const admin = input.anonymousAdmin || await isKazanAdmin(input.userId)
+  if (admin) {
+    if (/^\/kazan_rules(?:@lewheelbot)?$/i.test(input.text || "")) {
+      await sendKazanNotice(input.chatId, caption)
+      return true
+    }
+    return false
+  }
+  const key = `chat:${input.chatId}:${input.userId}:${input.album ? `album:${input.album}` : `message:${input.messageId}`}`
+  const result = await prisma.$transaction(tx => recordPublication(tx, "chat", input.userId, key))
+  if (result.allowed) return false
+  await telegramApi("deleteMessage", { chat_id: input.chatId, message_id: input.messageId }).catch(error => {
+    if (!/message to delete not found/i.test(String(error))) throw error
+  })
+  const noticeKey = `notice:${input.chatId}:${input.userId}:${Math.floor(Date.now() / 3_600_000)}`
+  const locked = await prisma.$executeRaw`
+      INSERT INTO "PublicationUse" ("key", "scope", "subject", "usedAt", "allowed", "free")
+      VALUES (${noticeKey}, 'notice', ${input.userId}, ${new Date()}, false, false)
+      ON CONFLICT ("key") DO NOTHING
+  `
+  if (locked) {
+    const available = result.retryAt?.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" })
+    const note = `🚗 <b>Лимит объявлений в чате исчерпан</b>\n${available ? `Текущий лимит действует до ${available} МСК.\n` : ""}Можно выбрать тариф или использовать отдельный бесплатный слот на сайте.\n\n${caption}`
+    void sendKazanNotice(input.chatId, note)
+      .then(sent => scheduleTelegramMessageCleanup(input.chatId, sent.message_id))
+      .catch(error => console.error("Kazan notice:", error instanceof Error ? error.name : "UnknownError"))
+  }
+  return true
+}
+
+async function sendKazanNotice(chatId: string, text: string) {
+  return telegramApi<{ message_id: number }>("sendPhoto", {
+    chat_id: chatId, photo: `${site}/images/lewheel-kazan-telegram.png`,
+    caption: text, parse_mode: "HTML", reply_markup: buttons,
+  })
+}

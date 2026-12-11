@@ -84,6 +84,7 @@ export type TelegramWebApp = {
   /** С версии 6.9. Открывает окно «поделиться» внутри Telegram. */
   switchInlineQuery?: (query: string, chatTypes?: Array<"users" | "bots" | "groups" | "channels">) => void
   openTelegramLink?: (url: string) => void
+  openInvoice?: (url: string, callback: (status: "paid" | "cancelled" | "failed" | "pending") => void) => void
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void
 }
 

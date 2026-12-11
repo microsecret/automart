@@ -31,6 +31,8 @@ export const VEHICLE_HISTORY_MINI_APP_ROUTE = "/services/history-check?from=tele
    перенаправлением внутри приложения. */
 const START_PARAM_ROUTES: Record<string, string> = {
   create: `${CREATE_VEHICLE_ROUTE}?source=telegram`,
+  kazan_post: `${CREATE_VEHICLE_ROUTE}?source=telegram&city=kazan`,
+  kazan_tariffs: "/services/publication-access?from=telegram",
   createpart: "/listings/create/part?from=telegram",
   payments: "/dashboard?tab=payments&from=telegram",
   promote: "/dashboard?tab=listings&from=telegram",

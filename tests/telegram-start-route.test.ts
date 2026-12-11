@@ -5,6 +5,11 @@ import { resolveStartRoute, CREATE_VEHICLE_ROUTE } from "../src/lib/telegram-sta
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { CREATE_VEHICLE_HREF } from "../src/lib/navigation-registry.ts"
 
+test("кнопки Казани открывают тарифы и форму с выбранным городом", () => {
+  assert.equal(resolveStartRoute("start_param=kazan_tariffs"), "/services/publication-access?from=telegram")
+  assert.equal(resolveStartRoute("start_param=kazan_post"), `${CREATE_VEHICLE_ROUTE}?source=telegram&city=kazan`)
+})
+
 test("подписка на заправку возвращает человека к той же точке", () => {
   /* Человек нажал в городском чате «сообщать мне о таком», а войти ещё не
      успел. Раньше после входа он попадал на общую карту города: ни

@@ -1,0 +1,151 @@
+"use client"
+
+import Link from "next/link"
+import Script from "next/script"
+import { signIn, useSession } from "next-auth/react"
+import { useSearchParams } from "next/navigation"
+import { useRef, useState } from "react"
+import useSWR from "swr"
+import { Alert, Box, Button, Container, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core"
+import { PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, type PublicationScope } from "@/lib/publication-plans"
+import { useTelegramSession } from "@/lib/use-telegram-session"
+
+type Allowance = { remaining: number; retryAt: string | null; expiresAt: string | null }
+type Access = { chat: Allowance | null; site: Allowance; order: { startsAt: string | null; expiresAt: string | null } | null }
+type PlanId = keyof typeof PUBLICATION_PLANS
+const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
+  timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short",
+}) + " МСК"
+
+export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
+  const search = useSearchParams()
+  const { status } = useSession()
+  const [order, setOrder] = useState(search.get("order"))
+  const [busy, setBusy] = useState<PlanId | null>(null)
+  const [feedback, setFeedback] = useState("")
+  const telegramSession = useTelegramSession()
+  const withinTelegram = telegramSession || search.get("from") === "telegram"
+  const checkoutAttempt = useRef<{ plan: PlanId; id: string } | null>(null)
+  const { data, mutate, error } = useSWR<Access>(
+    enabled && status === "authenticated" ? `/api/publication-access${order ? `?order=${encodeURIComponent(order)}` : ""}` : null,
+    async url => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error("Лимиты временно недоступны")
+      return response.json()
+    },
+    { refreshInterval: current => order && current?.order && !current.order.startsAt ? 8_000 : 0 },
+  )
+
+  async function buy(plan: PlanId) {
+    if (status !== "authenticated") {
+      void signIn(undefined, { callbackUrl: PUBLICATION_ACCESS_PATH + (withinTelegram ? "?from=telegram" : "") })
+      return
+    }
+    const telegram = window.Telegram?.WebApp
+    if (withinTelegram && (!telegram?.initData || !telegram.openInvoice)) {
+      setFeedback("Откройте тарифы из меню @lewheelbot в актуальной версии Telegram.")
+      return
+    }
+    const id = checkoutAttempt.current?.plan === plan ? checkoutAttempt.current.id : crypto.randomUUID()
+    checkoutAttempt.current = { plan, id }
+    setFeedback("")
+    setBusy(plan)
+    try {
+      const response = await fetch("/api/publication-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, plan, initData: withinTelegram ? telegram?.initData : undefined }),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        if (response.status < 500) checkoutAttempt.current = null
+        throw new Error(result.error || "Оплата временно недоступна")
+      }
+      checkoutAttempt.current = null
+      if (withinTelegram && telegram?.openInvoice) {
+        telegram.openInvoice(result.url, state => {
+          if (state === "paid" || state === "pending") {
+            setOrder(result.order)
+            void mutate()
+          }
+          if (state === "failed") setFeedback("Telegram не подтвердил оплату. Можно повторить попытку.")
+          setBusy(null)
+        })
+        return
+      }
+      window.location.assign(result.url)
+    } catch (e) {
+      setBusy(null)
+      setFeedback(e instanceof Error ? e.message : "Оплата временно недоступна")
+    }
+  }
+
+  const createPath = "/listings/create/vehicle?city=kazan" + (withinTelegram ? "&source=telegram" : "")
+  return (
+    <Container size="lg" py="xl">
+      {withinTelegram && <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" />}
+      <Stack gap="xl">
+        <Paper radius="lg" p={{ base: "lg", sm: "xl" }} c="white" bg="#0b5059">
+          <Stack gap="sm">
+            <Text fw={700} c="#f4c5a4">Авторынок Казани</Text>
+            <Title order={1}>Тарифы публикаций</Title>
+            <Text maw={680}>Один бесплатный пост в чате и одно бесплатное объявление о транспорте в Казани на сайте каждые 30 дней. Эти слоты расходуются отдельно.</Text>
+            <Group gap="sm" mt="xs">
+              <Button component={Link} href={createPath} color="gray" variant="white">Подать объявление</Button>
+              <Button component="a" href="https://t.me/lewheelbot" variant="white" color="dark">Открыть бота</Button>
+            </Group>
+          </Stack>
+        </Paper>
+        {feedback && <Alert color="red" role="alert">{feedback}</Alert>}
+        {error && <Alert color="yellow">{error.message}</Alert>}
+        {order && data?.order && (
+          <Alert color={data.order.startsAt ? "teal" : "blue"}>
+            {data.order.startsAt
+              ? `Оплата подтверждена. Доступ ${displayDate(data.order.startsAt)} — ${displayDate(data.order.expiresAt!)}.`
+              : "Проверяем оплату. Доступ появится после подтверждения."}
+          </Alert>
+        )}
+        {order && data && !data.order && <Alert color="gray">Активной оплаты по этому заказу нет.</Alert>}
+        {!enabled && <Alert color="blue">Тарифы готовятся к запуску.</Alert>}
+        {(["chat", "site"] as PublicationScope[]).map(scope => {
+          const allowance = data?.[scope]
+          return (
+            <Box component="section" key={scope}>
+              <Title order={2} mb="xs">{scope === "chat" ? "Чат Казани" : "Сайт и мини‑апп"}</Title>
+              <Text c="dimmed">
+                {scope === "chat"
+                  ? "Фото с подписью и альбом считаются одним постом. Суточный лимит обновляется в полночь по Москве."
+                  : "Пакет расходуется при отправке нового объявления на модерацию. Сайт и мини‑апп используют один счётчик."}
+              </Text>
+              {allowance && (
+                <Text my="sm" fw={600}>
+                  Доступно сейчас — {allowance.remaining}.
+                  {allowance.expiresAt && ` Тариф до ${displayDate(allowance.expiresAt)}.`}
+                  {!allowance.remaining && allowance.retryAt && ` Текущий лимит до ${displayDate(allowance.retryAt)}.`}
+                </Text>
+              )}
+              {scope === "chat" && data && !data.chat && <Text my="sm">Для тарифа чата нужна привязка Telegram к аккаунту.</Text>}
+              <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} mt="md">
+                {(Object.entries(PUBLICATION_PLANS) as [PlanId, typeof PUBLICATION_PLANS[PlanId]][])
+                  .filter(([, plan]) => plan.scope === scope)
+                  .map(([id, plan]) => (
+                    <Paper withBorder radius="md" p="lg" key={id}>
+                      <Stack gap="sm">
+                        <Title order={3}>{plan.limit} {scope === "chat" ? "в сутки" : "за 30 дней"}</Title>
+                        <Text size="xl" fw={800}>{withinTelegram ? `${plan.stars} ⭐` : `${plan.rub} ₽`}</Text>
+                        <Button color="teal" disabled={!enabled || status === "loading" || (busy !== null && busy !== id)}
+                          loading={busy === id} onClick={() => void buy(id)}>
+                          {status === "unauthenticated" ? "Войти и подключить" : "Подключить на 30 дней"}
+                        </Button>
+                      </Stack>
+                    </Paper>
+                  ))}
+              </SimpleGrid>
+            </Box>
+          )
+        })}
+        <Text size="sm" c="dimmed">Автопродления нет. Если продлить заранее, новый период начнётся после текущего. Продвижение отдельных объявлений оплачивается отдельно.</Text>
+      </Stack>
+    </Container>
+  )
+}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { applyYookassaPromotionPayment } from "@/lib/promotion-reconcile"
+import { reconcilePublicationYookassa } from "@/lib/publication-payments"
 import { fetchYookassaPayment, paymentIdFromWebhook, yookassaConfig } from "@/lib/yookassa"
 
 export const dynamic = "force-dynamic"
@@ -25,6 +26,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const payment = await fetchYookassaPayment(config, paymentId)
+    if (await reconcilePublicationYookassa(payment)) return NextResponse.json({ received: true })
 
     const order = await prisma.promotionOrder.findFirst({
       where: { provider: "YOOKASSA", providerCheckoutId: payment.id },
