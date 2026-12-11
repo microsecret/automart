@@ -24,11 +24,17 @@ major UI ownership boundary changes.
 - По примеру Автокода сверяй регистрацию и смены собственников, ДТП и повреждения, страховые события, ОСАГО и каско, техосмотр, пробег, обслуживание, залоги, лизинг, такси, таможню, утильсбор, розыск, ограничения, объявления и фото. Собирай подтверждённые факты с датой и ссылкой в один отчёт. Различай полис, расчёт ремонта, судебное требование, присуждение и фактическую выплату. Считай только документированные периоды регистрации или подтверждённые смены собственника, без сопоставления ФИО. Для фото требуется подтверждённое происхождение и допустимость показа.
 - Перед переносом источника подтверди его на положительном и отрицательном запросах, а для двусторонней связки проверь оба направления на одном авто. При отсутствии доступного позитивного контроля отметь это в карте. Сохраняй выводы и обновляй Graphify после изменений маршрутов.
 
-## User preference: review before release
+## User preference: review, GitHub push, and production deployment
 
 The user explicitly requires code review for every completed change before
 push and deployment. Review the final scoped diff for correctness, security,
 error states, data exposure and likely regressions; fix material findings and
 run checks appropriate to the change. Report findings honestly and distinguish
 self-review from an independent review. Do not claim a review tool was used if
-it was unavailable. Preserve this preference across future project tasks.
+it was unavailable.
+
+After review and checks pass, commit the task changes, push them to GitHub,
+deploy the pushed commit to production through the project's release workflow,
+and verify the deployed revision and the affected behavior. Perform this
+sequence for every completed update without waiting for a separate request.
+Report the commit, deployment result, and any checks still pending.
