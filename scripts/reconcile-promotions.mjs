@@ -40,7 +40,7 @@ try {
     process.exitCode = 1
   } else {
     console.log(
-      `Сверка: проверено ${payload?.checked ?? 0}, включено ${payload?.activated ?? 0}, `
+      `Сверка: платежей за пакеты ${payload?.packagesChecked ?? 0}, продвижений проверено ${payload?.checked ?? 0}, включено ${payload?.activated ?? 0}, `
       + `отменено ${payload?.failed ?? 0}, на ручную проверку ${payload?.reviewRequired ?? 0}, без изменений ${payload?.skipped ?? 0}`,
     )
   }

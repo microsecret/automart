@@ -130,7 +130,10 @@ type AdminStats = {
     }
   }
   monetization: {
-    provider: string
+    provider: string | null
+    packageRub: number
+    packageStars: number
+    packageCount: number
     paymentsConfigured: boolean
     safeDealConfigured: boolean
     confirmedRevenueRub: number
@@ -871,13 +874,22 @@ export default function AdminDashboard() {
               <Alert
                 color={data.monetization.paymentsConfigured ? "teal" : "orange"}
                 variant="light"
-                title={data.monetization.paymentsConfigured ? "Оплата продвижения подключена" : "Приём платежей ещё не подключён"}
+                title={data.monetization.provider === "YOOKASSA" ? "ЮKassa · ключи магазина настроены" : data.monetization.paymentsConfigured ? "Stripe · только продвижение" : "Касса сайта не настроена"}
                 icon={data.monetization.paymentsConfigured ? <IconLockCheck size={18} /> : <IconAlertTriangle size={18} />}
               >
-                {data.monetization.paymentsConfigured
-                  ? "Продвижение активируется только после подписанного webhook. Выручка ниже учитывает только подтверждённые заказы."
-                  : "Бесплатная активация отключена. Для запуска продаж нужны ключи провайдера и webhook; до этого покупателю показывается честное сообщение, а доход не рисуется."}
+                {data.monetization.provider === "YOOKASSA"
+                  ? "Сайт принимает оплату пакетов и продвижений в рублях. Активация — после проверки платежа через API ЮKassa."
+                  : "Для продажи пакетов на сайте нужны ключи ЮKassa. В мини‑аппе пакеты оплачиваются в Telegram Stars."}
               </Alert>
+
+              <Card withBorder radius="md" p="md">
+                <Group justify="space-between">
+                  <Text fw={700}>Пакеты публикаций · подтверждено {data.monetization.packageCount}</Text>
+                  <Text fw={700}>Сайт · {data.monetization.packageRub.toLocaleString("ru-RU")} ₽</Text>
+                  <Text fw={700}>Мини‑апп · {data.monetization.packageStars.toLocaleString("ru-RU")} ⭐</Text>
+                </Group>
+              </Card>
+              <Text fw={700}>Продвижение объявлений</Text>
 
               <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm">
                 <Card withBorder radius="md" p="md">

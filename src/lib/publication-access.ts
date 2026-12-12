@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client"
 import { normalizeListingCity } from "@/lib/listing-city"
 import { prisma } from "@/lib/prisma"
-import { moscowDayStart, PUBLICATION_PERIOD, publicationAccessEnabled, publicationPlan, ledgerScope, publicationCities, type PublicationCity, type LedgerScope } from "./publication-plans"
+import { packageBalance, moscowDayStart, PUBLICATION_PERIOD, publicationAccessEnabled, publicationPlan, ledgerScope, publicationCities, type PublicationCity, type LedgerScope } from "./publication-plans"
 
 function orderOwner(scope: LedgerScope, subject: string) {
   return scope.endsWith("chat") ? { telegramId: subject } : { userId: subject }
@@ -17,10 +17,15 @@ export async function publicationAllowance(tx: Prisma.TransactionClient, scope: 
     const dayStart = moscowDayStart(now.getTime())
     const usedAt = scope.endsWith("chat") ? new Date(Math.max(dayStart, order.startsAt.getTime())) : order.startsAt
     const used = await tx.publicationUse.count({ where: { scope, subject, allowed: true, usedAt: { gte: usedAt } } })
-    const reset = scope.endsWith("chat")
+    // A rolling 30-day period can intersect 31 Moscow calendar dates.
+    const periodUsed = plan.scope === "chat"
+      ? await tx.publicationUse.count({ where: { scope, subject, allowed: true, usedAt: { gte: order.startsAt, lt: order.expiresAt } } })
+      : used
+    const { periodRemaining, remaining } = packageBalance(plan, used, periodUsed)
+    const reset = plan.scope === "chat" && periodRemaining > 0
       ? new Date(Math.min(dayStart + 86_400_000, order.expiresAt.getTime()))
       : order.expiresAt
-    return { remaining: Math.max(0, plan.limit - used), retryAt: reset, expiresAt: order.expiresAt, free: false }
+    return { periodRemaining, remaining, retryAt: reset, expiresAt: order.expiresAt, free: false }
   }
   const last = await tx.publicationUse.findFirst({
     where: { scope, subject, allowed: true, free: true, usedAt: { gt: new Date(now.getTime() - PUBLICATION_PERIOD) } },

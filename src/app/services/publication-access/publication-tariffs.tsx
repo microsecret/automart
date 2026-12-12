@@ -7,10 +7,10 @@ import { useSearchParams } from "next/navigation"
 import { useRef, useState } from "react"
 import useSWR from "swr"
 import { Alert, Box, Button, Container, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core"
-import { PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, publicationCities, type PublicationCity, type PublicationScope } from "@/lib/publication-plans"
+import { packageSize, PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, publicationCities, type PublicationCity, type PublicationScope } from "@/lib/publication-plans"
 import { useTelegramSession } from "@/lib/use-telegram-session"
 
-type Allowance = { remaining: number; retryAt: string | null; expiresAt: string | null }
+type Allowance = { periodRemaining?: number; remaining: number; retryAt: string | null; expiresAt: string | null }
 type Access = { chat: Allowance | null; site: Allowance; order: { startsAt: string | null; expiresAt: string | null } | null }
 type PlanId = keyof typeof PUBLICATION_PLANS
 const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
@@ -111,6 +111,10 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
             </Group>
           </Stack>
         </Paper>
+        <Box>
+          <Text fw={700}>{withinTelegram ? "Оплата в Telegram Stars" : "Оплата через ЮKassa"}</Text>
+          <Text size="sm">Один платёж за весь пакет на 30 дней. Без автопродления. Для чата и сайта действуют отдельные пакеты.</Text>
+        </Box>
         {feedback && <Alert color="red" role="alert">{feedback}</Alert>}
         {error && <Alert color="yellow">{error.message}</Alert>}
         {order && data?.order && (
@@ -129,26 +133,34 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
               <Title order={2} mb="xs">{scope === "chat" ? `Чат ${publicationCities[city].genitive}` : "Сайт и мини‑апп"}</Title>
               <Text c="dimmed">
                 {scope === "chat"
-                  ? "Фото с подписью и альбом считаются одним постом. Суточный лимит обновляется в полночь по Москве."
+                  ? "Фото с подписью или альбом — одно объявление. Лимит обновляется в 00:00 МСК. Неиспользованные публикации за день не переносятся."
                   : "Пакет расходуется при отправке нового объявления на модерацию. Сайт и мини‑апп используют один счётчик."}
               </Text>
               {allowance && (
                 <Text my="sm" fw={600}>
                   Доступно сейчас — {allowance.remaining}.
+                  {allowance.periodRemaining != null && ` Остаток пакета — ${allowance.periodRemaining}.`}
                   {allowance.expiresAt && ` Тариф до ${displayDate(allowance.expiresAt)}.`}
                   {!allowance.remaining && allowance.retryAt && ` Текущий лимит до ${displayDate(allowance.retryAt)}.`}
                 </Text>
               )}
               {scope === "chat" && data && !data.chat && <Text my="sm">Для тарифа чата нужна привязка Telegram к аккаунту.</Text>}
-              <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} mt="md">
+              <SimpleGrid cols={{ base: 1, sm: 3 }} mt="md">
                 {(Object.entries(PUBLICATION_PLANS) as [PlanId, typeof PUBLICATION_PLANS[PlanId]][])
                   .filter(([, plan]) => plan.scope === scope)
                   .map(([id, plan]) => (
-                    <Paper withBorder radius="md" p="lg" key={id}>
-                      <Stack gap="sm">
-                        <Title order={3}>{plan.limit} {scope === "chat" ? "в сутки" : "за 30 дней"}</Title>
-                        <Text size="xl" fw={800}>{withinTelegram ? `${plan.stars} Telegram Stars` : `${plan.rub} ₽`}</Text>
-                        <Button color="teal" disabled={!enabled || status === "loading" || (busy !== null && busy !== id)}
+                    <Paper withBorder radius="lg" key={id} style={{ overflow: "hidden" }}>
+                      <Box bg="#0b5059" c="white" p="md">
+                        <Text size="sm" c="#f4c5a4" fw={700}>{scope === "chat" ? "ЧАТ" : "САЙТ И МИНИ‑АПП"} · 30 ДНЕЙ</Text>
+                        <Title order={3} mt={4} c="white">{scope === "chat" ? "До " : ""}{packageSize(plan)} объявлений</Title>
+                      </Box>
+                      <Stack gap="sm" p="md">
+                        <Text fw={600}>{scope === "chat" ? `${plan.limit} ${plan.limit === 1 ? "объявление" : plan.limit === 3 ? "объявления" : "объявлений"} в сутки` : "Без суточного лимита"}</Text>
+                        <Group gap="xs" align="baseline">
+                          <Text fz={26} fw={800}>{withinTelegram ? `${plan.stars} ⭐` : `${plan.rub} ₽`}</Text>
+                          <Text size="sm" c="dimmed">за 30 дней</Text>
+                        </Group>
+                        <Button color="#0b5059" disabled={!enabled || status === "loading" || (busy !== null && busy !== id)}
                           loading={busy === id} onClick={() => void buy(id)}>
                           {status === "unauthenticated" ? "Войти и подключить" : "Подключить на 30 дней"}
                         </Button>
@@ -159,7 +171,7 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
             </Box>
           )
         })}
-        <Text size="sm" c="dimmed">Автопродления нет. Если продлить заранее, новый период начнётся после текущего. Продвижение отдельных объявлений оплачивается отдельно.</Text>
+        <Text size="sm" c="dimmed">Если продлить заранее, новый период начнётся после текущего. Продвижение отдельных объявлений оплачивается отдельно.</Text>
       </Stack>
     </Container>
   )

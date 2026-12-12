@@ -1,3 +1,4 @@
+import { yookassaConfig } from "@/lib/yookassa"
 import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import type { Prisma } from "@prisma/client"
@@ -382,6 +383,11 @@ export async function GET() {
     // Featured
     const featured = await prisma.listing.count({ where: { isFeatured: true } })
 
+    const yoo = Boolean(yookassaConfig())
+    const stripe = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET)
+    const packages = await prisma.publicationOrder.groupBy({
+      by: ["currency"], where: { startsAt: { not: null } }, _sum: { amount: true }, _count: { _all: true },
+    })
     const [revenue, paidOrders, pendingOrders, reviewRequiredOrders, activePromotions, revenueByTariff, recentPromotionOrders] = await Promise.all([
       prisma.promotionOrder.aggregate({ where: { status: "PAID" }, _sum: { amountRub: true } }),
       prisma.promotionOrder.count({ where: { status: "PAID" } }),
@@ -569,8 +575,11 @@ export async function GET() {
       featured,
       avgPrice,
       monetization: {
-        provider: "STRIPE",
-        paymentsConfigured: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET),
+        provider: yoo ? "YOOKASSA" : stripe ? "STRIPE" : null,
+        paymentsConfigured: yoo || stripe,
+        packageRub: packages.find(row => row.currency === "RUB")?._sum.amount ?? 0,
+        packageStars: packages.find(row => row.currency === "XTR")?._sum.amount ?? 0,
+        packageCount: packages.reduce((sum, row) => sum + row._count._all, 0),
         safeDealConfigured: Boolean(process.env.YOOKASSA_SHOP_ID && process.env.YOOKASSA_SECRET_KEY),
         confirmedRevenueRub: revenue._sum.amountRub || 0,
         paidOrders,

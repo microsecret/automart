@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { reconcilePendingPromotions } from "@/lib/promotion-reconcile"
 import { expireFinishedPromotions } from "@/lib/promotion-expiry"
+import { reconcilePublicationPackages } from "@/lib/publication-payments"
 import { hasBearerToken } from "@/lib/bearer-token"
 
 export const dynamic = "force-dynamic"
@@ -39,7 +40,8 @@ export async function POST(request: NextRequest) {
     /* Тем же проходом раз в пять минут: истёкшее продвижение снимается
        почти сразу после конца срока. */
     const expired = await expireFinishedPromotions()
-    return NextResponse.json({ success: true, ...result, expired })
+    const packagesChecked = await reconcilePublicationPackages()
+    return NextResponse.json({ success: true, ...result, packagesChecked, expired })
   } catch (error) {
     console.error("Сверка платежей не выполнена:", error)
     return NextResponse.json({ error: "Сверка не выполнена" }, { status: 500 })

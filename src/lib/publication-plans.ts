@@ -1,4 +1,5 @@
-export const PUBLICATION_PERIOD = 30 * 24 * 60 * 60 * 1000
+export const PACKAGE_DAYS = 30
+export const PUBLICATION_PERIOD = PACKAGE_DAYS * 24 * 60 * 60 * 1000
 export const KAZAN_PUBLICATION_CHAT = "-1002134372683"
 export const PUBLICATION_ACCESS_PATH = "/services/publication-access"
 export const PUBLICATION_PLANS = {
@@ -9,6 +10,15 @@ export const PUBLICATION_PLANS = {
   site15: { scope: "site", limit: 15, rub: 590, stars: 300 },
   site30: { scope: "site", limit: 30, rub: 890, stars: 450 },
 } as const
+
+export function packageSize(plan: { scope: PublicationScope; limit: number }) {
+  return plan.scope === "chat" ? plan.limit * PACKAGE_DAYS : plan.limit
+}
+
+export function packageBalance(plan: { scope: PublicationScope; limit: number }, used: number, periodUsed: number) {
+  const periodRemaining = Math.max(0, packageSize(plan) - periodUsed)
+  return { periodRemaining, remaining: Math.min(periodRemaining, Math.max(0, plan.limit - used)) }
+}
 
 export type PublicationScope = "chat" | "site"
 

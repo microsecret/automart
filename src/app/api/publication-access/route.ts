@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireUser } from "@/lib/api-session-guard"
 import { prisma } from "@/lib/prisma"
 import { publicationAllowance } from "@/lib/publication-access"
-import { PUBLICATION_ACCESS_PATH, ledgerScope, publicationCities, publicationAccessEnabled, publicationPlan } from "@/lib/publication-plans"
+import { packageSize, PUBLICATION_ACCESS_PATH, ledgerScope, publicationCities, publicationAccessEnabled, publicationPlan } from "@/lib/publication-plans"
 import { reconcilePublicationYookassa } from "@/lib/publication-payments"
 import { telegramApi, verifyTelegramInitData } from "@/lib/telegram"
 import { createYookassaPayment, fetchYookassaPayment, yookassaConfig } from "@/lib/yookassa"
@@ -76,13 +76,14 @@ export async function POST(request: NextRequest) {
       create: { id: body.id, userId, telegramId, plan: body.plan, scope: ledgerScope(city, plan.scope), currency, amount },
       update: {},
     })
-    if (order.userId !== userId || order.scope !== ledgerScope(city, plan.scope) || order.telegramId !== telegramId || order.plan !== body.plan || order.currency !== currency || order.startsAt) {
+    if (order.userId !== userId || order.scope !== ledgerScope(city, plan.scope) || order.telegramId !== telegramId || order.plan !== body.plan || order.currency !== currency || order.amount !== amount || order.startsAt) {
       return NextResponse.json({ error: "Этот заказ уже обработан. Обновите страницу тарифов" }, { status: 409 })
     }
-    const title = plan.scope === "chat" ? `${publicationCities[city].name} · ${plan.limit} в сутки` : `${publicationCities[city].name} · ${plan.limit} за 30 дней`
+    const title = `${publicationCities[city].name} · ${plan.scope === "chat" ? "Чат" : "Сайт"} · ${packageSize(plan)} за 30 дней`
+    const description = plan.scope === "chat" ? `${title}, лимит в сутки — ${plan.limit}` : title
     if (stars) {
       const url = await telegramApi<string>("createInvoiceLink", {
-        title, description: "Доступ к публикациям на 30 дней", payload: `pub:${order.id}`,
+        title, description, payload: `pub:${order.id}`,
         currency, provider_token: "", prices: [{ label: title, amount }],
       })
       return NextResponse.json({ url, order: order.id })
@@ -90,7 +91,7 @@ export async function POST(request: NextRequest) {
     const payment = order.paymentId
       ? await fetchYookassaPayment(config!, order.paymentId)
       : await createYookassaPayment(config!, {
-          amountRub: amount, description: title, idempotenceKey: order.id,
+          amountRub: amount, description, idempotenceKey: order.id,
           returnUrl: `https://lewheel.ru${PUBLICATION_ACCESS_PATH}?city=${city}&order=${order.id}`,
           metadata: { publicationOrderId: order.id, userId },
         })

@@ -138,3 +138,21 @@ export function paymentIdFromWebhook(body: unknown): string | null {
   const id = event.object?.id
   return typeof id === "string" && id.length > 0 && id.length <= 64 ? id : null
 }
+
+/** One bounded page per request, independent of the number of unpaid attempts. */
+export async function* successfulPayments(config: YookassaConfig, since: Date) {
+  const query = new URLSearchParams({ status: "succeeded", "created_at.gte": since.toISOString(), limit: "100" })
+  const seen = new Set<string>()
+  while (true) {
+    const response = await fetch(`${API_BASE}/payments?${query}`, {
+      headers: { Authorization: authHeader(config) }, cache: "no-store", signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok) throw new Error(`ЮKassa HTTP ${response.status}`)
+    const page = await response.json() as { items: YookassaPayment[]; next_cursor?: string }
+    yield* page.items
+    if (!page.next_cursor) return
+    if (seen.has(page.next_cursor)) throw new Error("Повтор страницы ЮKassa")
+    seen.add(page.next_cursor)
+    query.set("cursor", page.next_cursor)
+  }
+}
