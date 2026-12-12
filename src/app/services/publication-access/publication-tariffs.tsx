@@ -19,12 +19,12 @@ const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
 
 export default function PublicationTariffs({ cities }: { cities: Record<PublicationCity, boolean> }) {
   const search = useSearchParams()
-  const { status } = useSession()
   const city = search.get("city") === "ufa" ? "ufa" : "kazan"
   return <CityTariffs key={city} city={city} enabled={cities[city]} />
 }
 
 function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolean }) {
+  const { status } = useSession()
   const search = useSearchParams()
   const api = `/api/publication-access?city=${city}`
   const [order, setOrder] = useState(search.get("order"))
