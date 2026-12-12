@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation"
 import { useRef, useState } from "react"
 import useSWR from "swr"
 import { Alert, Box, Button, Container, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core"
-import { PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, type PublicationScope } from "@/lib/publication-plans"
+import { PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, publicationCities, type PublicationCity, type PublicationScope } from "@/lib/publication-plans"
 import { useTelegramSession } from "@/lib/use-telegram-session"
 
 type Allowance = { remaining: number; retryAt: string | null; expiresAt: string | null }
@@ -17,9 +17,16 @@ const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short",
 }) + " МСК"
 
-export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
+export default function PublicationTariffs({ cities }: { cities: Record<PublicationCity, boolean> }) {
   const search = useSearchParams()
   const { status } = useSession()
+  const city = search.get("city") === "ufa" ? "ufa" : "kazan"
+  return <CityTariffs key={city} city={city} enabled={cities[city]} />
+}
+
+function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolean }) {
+  const search = useSearchParams()
+  const api = `/api/publication-access?city=${city}`
   const [order, setOrder] = useState(search.get("order"))
   const [busy, setBusy] = useState<PlanId | null>(null)
   const [feedback, setFeedback] = useState("")
@@ -27,7 +34,7 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
   const withinTelegram = telegramSession || search.get("from") === "telegram"
   const checkoutAttempt = useRef<{ plan: PlanId; id: string } | null>(null)
   const { data, mutate, error } = useSWR<Access>(
-    enabled && status === "authenticated" ? `/api/publication-access${order ? `?order=${encodeURIComponent(order)}` : ""}` : null,
+    enabled && status === "authenticated" ? `${api}${order ? `&order=${encodeURIComponent(order)}` : ""}` : null,
     async url => {
       const response = await fetch(url)
       if (!response.ok) throw new Error("Лимиты временно недоступны")
@@ -38,7 +45,7 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
 
   async function buy(plan: PlanId) {
     if (status !== "authenticated") {
-      void signIn(undefined, { callbackUrl: PUBLICATION_ACCESS_PATH + (withinTelegram ? "?from=telegram" : "") })
+      void signIn(undefined, { callbackUrl: PUBLICATION_ACCESS_PATH + `?city=${city}` + (withinTelegram ? "&from=telegram" : "") })
       return
     }
     const telegram = window.Telegram?.WebApp
@@ -51,7 +58,7 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
     setFeedback("")
     setBusy(plan)
     try {
-      const response = await fetch("/api/publication-access", {
+      const response = await fetch(api, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, plan, initData: withinTelegram ? telegram?.initData : undefined }),
@@ -80,16 +87,24 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
     }
   }
 
-  const createPath = "/listings/create/vehicle?city=kazan" + (withinTelegram ? "&source=telegram" : "")
+  const createPath = `/listings/create/vehicle?city=${city}` + (withinTelegram ? "&source=telegram" : "")
   return (
     <Container size="lg" py="xl">
       {withinTelegram && <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" />}
       <Stack gap="xl">
         <Paper radius="lg" p={{ base: "lg", sm: "xl" }} c="white" bg="#0b5059">
           <Stack gap="sm">
-            <Text fw={700} c="#f4c5a4">Авторынок Казани</Text>
+            <Text fw={700} c="#f4c5a4">Авторынок {publicationCities[city].genitive}</Text>
             <Title order={1}>Тарифы публикаций</Title>
-            <Text maw={680}>Раз в 30 дней можно бесплатно разместить одно объявление в чате Казани и одно на сайте LeWheel. Мини‑апп использует тот же лимит, что и сайт. Если нужно разместить больше, выберите тариф ниже.</Text>
+            <Group gap="xs">
+              {(["kazan", "ufa"] as const).map(key => (
+                <Button key={key} component={Link} disabled={Boolean(busy)}
+                  href={`${PUBLICATION_ACCESS_PATH}?city=${key}${withinTelegram ? "&from=telegram" : ""}`}
+                  variant={key === city ? "white" : "outline"} color={key === city ? "dark" : "white"}
+                  aria-current={key === city ? "page" : undefined}>{publicationCities[key].name}</Button>
+              ))}
+            </Group>
+            <Text maw={680}>Раз в 30 дней можно бесплатно разместить одно объявление в чате {publicationCities[city].genitive} и одно на сайте LeWheel. Мини‑апп использует тот же лимит, что и сайт. Если нужно разместить больше, выберите тариф ниже.</Text>
             <Group gap="sm" mt="xs">
               <Button component={Link} href={createPath} color="gray" variant="white">Подать объявление</Button>
               <Button component="a" href="https://t.me/lewheelbot" variant="white" color="dark">Открыть бота</Button>
@@ -111,7 +126,7 @@ export default function PublicationTariffs({ enabled }: { enabled: boolean }) {
           const allowance = data?.[scope]
           return (
             <Box component="section" key={scope}>
-              <Title order={2} mb="xs">{scope === "chat" ? "Чат Казани" : "Сайт и мини‑апп"}</Title>
+              <Title order={2} mb="xs">{scope === "chat" ? `Чат ${publicationCities[city].genitive}` : "Сайт и мини‑апп"}</Title>
               <Text c="dimmed">
                 {scope === "chat"
                   ? "Фото с подписью и альбом считаются одним постом. Суточный лимит обновляется в полночь по Москве."

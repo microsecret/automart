@@ -29,7 +29,7 @@ import { forwardNoticeText, isChannelForward } from "@/lib/telegram-forward-guar
 import { rememberUserChat } from "@/lib/listing-chat-autopost"
 import { moderateTelegramBotUpdate } from "@/lib/telegram-bot-admission"
 import { readLocalPhotos, photoMime } from "@/lib/telegram-photo-files"
-import { handlePublicationCheckout, handlePublicationPayment, moderateKazanPublication, type PublicationCheckout } from "@/lib/telegram-publications"
+import { handlePublicationCheckout, handlePublicationPayment, moderateCityPublication, type PublicationCheckout } from "@/lib/telegram-publications"
 
 export const dynamic = "force-dynamic"
 
@@ -844,8 +844,13 @@ export async function POST(request: NextRequest) {
   }
   if (message?.from && !message.is_automatic_forward && hasModeratableContent(message)) {
     const anonymousAdmin = String(message.sender_chat?.id) === String(message.chat.id)
-    if ((!message.from.is_bot || anonymousAdmin) && await moderateKazanPublication({
+    if ((!message.from.is_bot || anonymousAdmin) && await moderateCityPublication({
       chatId: String(message.chat.id), userId: String(message.from.id), messageId: message.message_id,
+      eligible: async () => {
+        if (!await canModerateTelegramChat(String(message.chat.id))) return true
+        if (isChannelForward(message)) return false
+        return isTelegramUserRegistered(await getTelegramUser(String(message.from!.id)))
+      },
       sentAt: message.date, album: message.media_group_id, text: message.text, anonymousAdmin,
     })) return NextResponse.json({ ok: true })
   }

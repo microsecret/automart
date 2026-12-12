@@ -17,7 +17,24 @@ export function publicationPlan(key: unknown) {
   return PUBLICATION_PLANS[key as keyof typeof PUBLICATION_PLANS]
 }
 
-export function publicationAccessEnabled() {
+export const publicationCities = {
+  kazan: { name: "Казань", genitive: "Казани", chatId: KAZAN_PUBLICATION_CHAT },
+  ufa: { name: "Уфа", genitive: "Уфы", chatId: "-1001194725119" },
+} as const
+export type PublicationCity = keyof typeof publicationCities
+export type LedgerScope = PublicationScope | `ufa.${PublicationScope}`
+
+export function ledgerScope(city: PublicationCity, scope: PublicationScope): LedgerScope {
+  // Existing Kazan orders and album decisions keep their original keys.
+  return city === "ufa" ? `ufa.${scope}` : scope
+}
+
+export function chatCity(chatId: string): PublicationCity | undefined {
+  return (Object.keys(publicationCities) as PublicationCity[]).find(city => publicationCities[city].chatId === chatId)
+}
+
+export function publicationAccessEnabled(city: PublicationCity = "kazan") {
+  if (city === "ufa") return process.env.UFA_PUBLICATION_ACCESS_ENABLED === "true"
   return process.env.KAZAN_PUBLICATION_ACCESS_ENABLED === "true"
 }
 

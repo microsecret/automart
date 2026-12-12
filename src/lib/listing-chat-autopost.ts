@@ -27,7 +27,7 @@ import { buildChatPost, type PromotedListing } from "@/lib/chat-promotion-post"
    забыть про другое. */
 import { sendChatPost } from "@/lib/telegram-post-sender"
 import { pickChatTitleForCity } from "@/lib/city-chat-routing"
-import { KAZAN_PUBLICATION_CHAT, publicationAccessEnabled } from "@/lib/publication-plans"
+import { chatCity, publicationAccessEnabled } from "@/lib/publication-plans"
 
 /**
  * Запоминает, что человек пишет в этом чате.
@@ -115,7 +115,10 @@ async function collectChatsForListing(input: { userId: string; city: string | nu
   const cityTitle = pickChatTitleForCity(input.city)
   const isCityChat = (chat: PickedChat) => Boolean(cityTitle && chat.title?.includes(cityTitle))
 
-  const eligibleChats = publicationAccessEnabled() ? chats.filter(chat => chat.id !== KAZAN_PUBLICATION_CHAT) : chats
+  const eligibleChats = chats.filter(chat => {
+    const city = chatCity(chat.id)
+    return !city || !publicationAccessEnabled(city)
+  })
   return eligibleChats.sort((left, right) => Number(isCityChat(right)) - Number(isCityChat(left)))
 }
 

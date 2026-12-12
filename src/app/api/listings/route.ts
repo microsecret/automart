@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { PublicationLimitError, recordKazanSitePublication } from "@/lib/publication-access"
+import { PublicationLimitError, recordSitePublication } from "@/lib/publication-access"
 import { PUBLICATION_ACCESS_PATH } from "@/lib/publication-plans"
 import { tidyListingTitle, alignTitleWithCatalog } from "@/lib/listing-title"
 import { getServerSession } from "next-auth"
@@ -574,7 +574,7 @@ export async function POST(request: NextRequest) {
           user: { select: { id: true, name: true, image: true } },
         },
       })
-      await recordKazanSitePublication(tx, session.user.id, created.vehicle?.location ?? null, created.id)
+      await recordSitePublication(tx, session.user.id, created.vehicle?.location ?? null, created.id)
       return created
     })
 
@@ -582,7 +582,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error("Error creating listing:", error)
     if (error instanceof PublicationLimitError) {
-      return NextResponse.json({ error: error.message, retryAt: error.retryAt, tariffs: PUBLICATION_ACCESS_PATH }, { status: 429 })
+      return NextResponse.json({ error: error.message, retryAt: error.retryAt, tariffs: PUBLICATION_ACCESS_PATH, city: error.city }, { status: 429 })
     }
     return NextResponse.json({ error: "Failed to create listing" }, { status: 500 })
   }

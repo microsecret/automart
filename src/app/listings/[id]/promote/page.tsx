@@ -168,7 +168,7 @@ export default function PromotePage() {
           <Stack gap={0}>
             <Text component="h1" c="var(--market-ink)" ff="var(--font-display),sans-serif">Продвижение объявления</Text>
             <Text component="a" href={PUBLICATION_ACCESS_PATH + (insideMiniApp ? "?from=telegram" : "")} size="sm" c="teal.8">
-              Тарифы самостоятельной публикации в Казани
+              Тарифы самостоятельной публикаций в Казани и Уфе
             </Text>
             <Text size="xs" c="var(--market-muted)">Выберите частоту публикаций в Telegram</Text>
           </Stack>

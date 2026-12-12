@@ -5,6 +5,11 @@ import { resolveStartRoute, CREATE_VEHICLE_ROUTE } from "../src/lib/telegram-sta
 // @ts-expect-error Node's strip-types test runner requires the explicit extension.
 import { CREATE_VEHICLE_HREF } from "../src/lib/navigation-registry.ts"
 
+test("кнопки Уфы открывают её тарифы и форму", () => {
+  assert.equal(resolveStartRoute("start_param=ufa_tariffs"), "/services/publication-access?city=ufa&from=telegram")
+  assert.equal(resolveStartRoute("start_param=ufa_post"), `${CREATE_VEHICLE_ROUTE}?source=telegram&city=ufa`)
+})
+
 test("кнопки Казани открывают тарифы и форму с выбранным городом", () => {
   assert.equal(resolveStartRoute("start_param=kazan_tariffs"), "/services/publication-access?from=telegram")
   assert.equal(resolveStartRoute("start_param=kazan_post"), `${CREATE_VEHICLE_ROUTE}?source=telegram&city=kazan`)

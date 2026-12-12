@@ -1,13 +1,13 @@
 import type { Prisma } from "@prisma/client"
 import { normalizeListingCity } from "@/lib/listing-city"
 import { prisma } from "@/lib/prisma"
-import { moscowDayStart, PUBLICATION_PERIOD, publicationAccessEnabled, publicationPlan, type PublicationScope } from "./publication-plans"
+import { moscowDayStart, PUBLICATION_PERIOD, publicationAccessEnabled, publicationPlan, ledgerScope, publicationCities, type PublicationCity, type LedgerScope } from "./publication-plans"
 
-function orderOwner(scope: PublicationScope, subject: string) {
-  return scope === "chat" ? { telegramId: subject } : { userId: subject }
+function orderOwner(scope: LedgerScope, subject: string) {
+  return scope.endsWith("chat") ? { telegramId: subject } : { userId: subject }
 }
 
-export async function publicationAllowance(tx: Prisma.TransactionClient, scope: PublicationScope, subject: string, now: Date) {
+export async function publicationAllowance(tx: Prisma.TransactionClient, scope: LedgerScope, subject: string, now: Date) {
   const order = await tx.publicationOrder.findFirst({
     where: { scope, ...orderOwner(scope, subject), startsAt: { lte: now }, expiresAt: { gt: now } },
     orderBy: { startsAt: "desc" },
@@ -15,9 +15,9 @@ export async function publicationAllowance(tx: Prisma.TransactionClient, scope: 
   const plan = publicationPlan(order?.plan)
   if (order?.startsAt && order.expiresAt && plan) {
     const dayStart = moscowDayStart(now.getTime())
-    const usedAt = scope === "chat" ? new Date(Math.max(dayStart, order.startsAt.getTime())) : order.startsAt
+    const usedAt = scope.endsWith("chat") ? new Date(Math.max(dayStart, order.startsAt.getTime())) : order.startsAt
     const used = await tx.publicationUse.count({ where: { scope, subject, allowed: true, usedAt: { gte: usedAt } } })
-    const reset = scope === "chat"
+    const reset = scope.endsWith("chat")
       ? new Date(Math.min(dayStart + 86_400_000, order.expiresAt.getTime()))
       : order.expiresAt
     return { remaining: Math.max(0, plan.limit - used), retryAt: reset, expiresAt: order.expiresAt, free: false }
@@ -29,7 +29,7 @@ export async function publicationAllowance(tx: Prisma.TransactionClient, scope: 
   return { remaining: last ? 0 : 1, retryAt: last ? new Date(last.usedAt.getTime() + PUBLICATION_PERIOD) : null, expiresAt: null, free: true }
 }
 
-export async function recordPublication(tx: Prisma.TransactionClient, scope: PublicationScope, subject: string, key: string) {
+export async function recordPublication(tx: Prisma.TransactionClient, scope: LedgerScope, subject: string, key: string) {
   // First take the SQLite write lock, then calculate the budget in that transaction.
   // All updates of a Telegram album read the original decision.
   const inserted = await tx.$executeRaw`
@@ -48,15 +48,18 @@ export async function recordPublication(tx: Prisma.TransactionClient, scope: Pub
 }
 
 export class PublicationLimitError extends Error {
-  constructor(readonly retryAt: Date | null) {
-    super("Лимит публикаций в Казани исчерпан. Следующий слот появится после окончания текущего периода. Можно выбрать тариф.")
+  constructor(readonly retryAt: Date | null, readonly city: PublicationCity) {
+    super(`Лимит публикаций для города ${publicationCities[city].name} исчерпан. Чтобы разместить больше объявлений, выберите тариф.`)
   }
 }
 
-export async function recordKazanSitePublication(tx: Prisma.TransactionClient, userId: string, city: string | null, listingId: string) {
-  if (!publicationAccessEnabled() || normalizeListingCity(city) !== "Казань") return
-  const decision = await recordPublication(tx, "site", userId, `site:${listingId}`)
-  if (!decision.allowed) throw new PublicationLimitError(decision.retryAt)
+export async function recordSitePublication(tx: Prisma.TransactionClient, userId: string, city: string | null, listingId: string) {
+  const normalized = normalizeListingCity(city)
+  const region = (Object.keys(publicationCities) as PublicationCity[]).find(key => publicationCities[key].name === normalized)
+  if (!region || !publicationAccessEnabled(region)) return
+  const scope = ledgerScope(region, "site")
+  const decision = await recordPublication(tx, scope, userId, `${scope}:${listingId}`)
+  if (!decision.allowed) throw new PublicationLimitError(decision.retryAt, region)
 }
 
 export async function activatePublicationOrder(id: string, paymentId: string) {
@@ -67,7 +70,7 @@ export async function activatePublicationOrder(id: string, paymentId: string) {
     })
     if (!claimed.count) return false
     const order = await tx.publicationOrder.findUniqueOrThrow({ where: { id } })
-    const owner = order.scope === "chat" ? { telegramId: order.telegramId } : { userId: order.userId }
+    const owner = order.scope.endsWith("chat") ? { telegramId: order.telegramId } : { userId: order.userId }
     const latest = await tx.publicationOrder.findFirst({
       where: { ...owner, scope: order.scope, expiresAt: { gt: new Date() } },
       orderBy: { expiresAt: "desc" },

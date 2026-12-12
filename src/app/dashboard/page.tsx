@@ -552,7 +552,7 @@ function DashboardContent() {
         {tab === "payments" && (
           <Stack>
             <Group justify="flex-start">
-              <Button component={Link} href="/services/publication-access" variant="light" color="teal">Тарифы публикаций в Казани</Button>
+              <Button component={Link} href="/services/publication-access" variant="light" color="teal">Тарифы публикаций в Казани и Уфе</Button>
             </Group>
             <PromotionPanel
               spentRub={stats.promotionSpentRub}

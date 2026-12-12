@@ -4,29 +4,32 @@ import { prisma } from "@/lib/prisma"
 import { telegramApi, telegramPhotoApi } from "@/lib/telegram"
 import { scheduleTelegramMessageCleanup } from "@/lib/telegram-message-cleanup"
 import { activatePublicationOrder, recordPublication } from "./publication-access"
-import { KAZAN_PUBLICATION_CHAT, PUBLICATION_ACCESS_PATH, publicationAccessEnabled } from "./publication-plans"
+import { chatCity, ledgerScope, publicationCities, type PublicationCity, PUBLICATION_ACCESS_PATH, publicationAccessEnabled } from "./publication-plans"
 
 const site = "https://lewheel.ru"
-const tariffs = `${site}${PUBLICATION_ACCESS_PATH}`
-const miniApp = "https://t.me/lewheelbot?startapp="
-const buttons = {
-  inline_keyboard: [
-    [{ text: "📲 Подать в мини‑аппе", url: miniApp + "kazan_post" }, { text: "🌐 Подать на сайте", url: `${site}/listings/create/vehicle?city=kazan` }],
-    [{ text: "⭐ Тарифы в Telegram", url: miniApp + "kazan_tariffs" }, { text: "💳 Тарифы на сайте", url: tariffs }],
-  ],
+function noticeContent(city: PublicationCity) {
+  const tariffs = `${site}${PUBLICATION_ACCESS_PATH}?city=${city}`
+  const miniApp = "https://t.me/lewheelbot?startapp="
+  const buttons = {
+    inline_keyboard: [
+      [{ text: "📲 Подать в мини‑аппе", url: miniApp + city + "_post" }, { text: "🌐 Подать на сайте", url: `${site}/listings/create/vehicle?city=${city}` }],
+      [{ text: "⭐ Тарифы в Telegram", url: miniApp + city + "_tariffs" }, { text: "💳 Тарифы на сайте", url: tariffs }],
+    ],
+  }
+  const caption = [
+    `🚘 <b>Авторынок ${publicationCities[city].name} · правила размещения</b>`,
+    "",
+    "🎁 <b>Бесплатно раз в 30 дней</b>",
+    `• Одно объявление в чате ${publicationCities[city].genitive}.`,
+    "• Одно объявление на сайте LeWheel. Его можно подать и через мини‑апп.",
+    "",
+    "📸 Фото с подписью или альбом считаются одним объявлением.",
+    "",
+    "📣 <b>Хотите разместить больше?</b>",
+    "Выберите платный тариф для чата или сайта. Лимиты и цены — по кнопкам ниже.",
+  ].join("\n")
+  return { buttons, caption }
 }
-const caption = [
-  "🚘 <b>Авторынок Казань · правила размещения</b>",
-  "",
-  "🎁 <b>Бесплатно раз в 30 дней</b>",
-  "• Одно объявление в чате Казани.",
-  "• Одно объявление на сайте LeWheel. Его можно подать и через мини‑апп.",
-  "",
-  "📸 Фото с подписью или альбом считаются одним объявлением.",
-  "",
-  "📣 <b>Хотите разместить больше?</b>",
-  "Выберите платный тариф для чата или сайта. Лимиты и цены — по кнопкам ниже.",
-].join("\n")
 
 type Payment = {
   invoice_payload?: string
@@ -66,32 +69,37 @@ export async function handlePublicationPayment(payment: Payment, telegramId: str
 }
 
 const adminCache = new Map<string, { admin: boolean; expires: number }>()
-async function isKazanAdmin(userId: string) {
-  const current = adminCache.get(userId)
+async function isChatAdmin(chatId: string, userId: string) {
+  const cacheKey = `${chatId}:${userId}`
+  const current = adminCache.get(cacheKey)
   if (current && current.expires > Date.now()) return current.admin
   if (adminCache.size >= 2000) adminCache.clear()
-  const member = await telegramApi<{ status: string }>("getChatMember", { chat_id: KAZAN_PUBLICATION_CHAT, user_id: userId })
-  const admin = member.status === "administrator" || member.status === "creator"
-  adminCache.set(userId, { admin, expires: Date.now() + 60_000 })
+  const member = await telegramApi<{ status: string }>("getChatMember", { chat_id: chatId, user_id: userId })
+  const admin = member.status === "administrator" || member.status === "creator" || member.status === "owner"
+  adminCache.set(cacheKey, { admin, expires: Date.now() + 60_000 })
   return admin
 }
 
-export async function moderateKazanPublication(input: {
+export async function moderateCityPublication(input: {
+  eligible: () => Promise<boolean>
   chatId: string; userId: string; messageId: number; sentAt?: number; album?: string; text?: string; anonymousAdmin: boolean
 }) {
-  if (!publicationAccessEnabled() || input.chatId !== KAZAN_PUBLICATION_CHAT) return false
-  const cutoff = Number(process.env.KAZAN_PUBLICATION_START_AT || 0)
+  const city = chatCity(input.chatId)
+  if (!city || !publicationAccessEnabled(city)) return false
+  const { caption, buttons } = noticeContent(city)
+  const cutoff = Number((city === "ufa" ? process.env.UFA_PUBLICATION_START_AT : process.env.KAZAN_PUBLICATION_START_AT) || 0)
   if (input.sentAt && input.sentAt < cutoff) return false
-  const admin = input.anonymousAdmin || await isKazanAdmin(input.userId)
+  const admin = input.anonymousAdmin || await isChatAdmin(input.chatId, input.userId)
   if (admin) {
-    if (/^\/kazan_rules(?:@lewheelbot)?$/i.test(input.text || "")) {
-      await sendKazanNotice(input.chatId, caption)
+    if (input.text?.toLowerCase().replace(/@lewheelbot$/, "") === `/${city}_rules`) {
+      await sendCityNotice(city, buttons, caption)
       return true
     }
     return false
   }
+  if (!await input.eligible()) return false
   const key = `chat:${input.chatId}:${input.userId}:${input.album ? `album:${input.album}` : `message:${input.messageId}`}`
-  const result = await prisma.$transaction(tx => recordPublication(tx, "chat", input.userId, key))
+  const result = await prisma.$transaction(tx => recordPublication(tx, ledgerScope(city, "chat"), input.userId, key))
   if (result.allowed) return false
   await telegramApi("deleteMessage", { chat_id: input.chatId, message_id: input.messageId }).catch(error => {
     if (!/message to delete not found/i.test(String(error))) throw error
@@ -105,15 +113,16 @@ export async function moderateKazanPublication(input: {
   if (locked) {
     const available = result.retryAt?.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" })
     const note = `🚗 <b>Лимит объявлений в чате исчерпан</b>\n${available ? `Текущий лимит действует до ${available} МСК.\n` : ""}Чтобы разместить больше объявлений в чате, выберите тариф. На сайте действует своё бесплатное размещение.\n\n${caption}`
-    void sendKazanNotice(input.chatId, note)
+    void sendCityNotice(city, buttons, note)
       .then(sent => scheduleTelegramMessageCleanup(input.chatId, sent.message_id))
-      .catch(error => console.error("Kazan notice:", error instanceof Error ? error.name : "UnknownError"))
+      .catch(error => console.error("City notice:", error instanceof Error ? error.name : "UnknownError"))
   }
   return true
 }
 
-async function sendKazanNotice(chatId: string, text: string) {
-  const filename = "lewheel-kazan-telegram.png"
+async function sendCityNotice(city: PublicationCity, buttons: ReturnType<typeof noticeContent>["buttons"], text: string) {
+  const chatId = publicationCities[city].chatId
+  const filename = `lewheel-${city}-telegram.png`
   const data = await readFile(join(process.cwd(), "public", "images", filename))
   return telegramPhotoApi<{ message_id: number }>({
     chat_id: chatId,

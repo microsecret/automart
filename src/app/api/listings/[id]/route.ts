@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { PublicationLimitError, recordKazanSitePublication } from "@/lib/publication-access"
+import { PublicationLimitError, recordSitePublication } from "@/lib/publication-access"
 import { PUBLICATION_ACCESS_PATH } from "@/lib/publication-plans"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
@@ -249,7 +249,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         include: editableListingInclude,
       })
       if (listing.vehicle && before.location !== after.location) {
-        await recordKazanSitePublication(tx, session.user.id, after.location, id)
+        await recordSitePublication(tx, session.user.id, after.location, id)
       }
       /* Изменение цены записывается отдельно.
 
@@ -294,7 +294,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   } catch (error) {
     console.error("PUT listing error:", error)
     if (error instanceof PublicationLimitError) {
-      return NextResponse.json({ error: error.message, retryAt: error.retryAt, tariffs: PUBLICATION_ACCESS_PATH }, { status: 429 })
+      return NextResponse.json({ error: error.message, retryAt: error.retryAt, tariffs: PUBLICATION_ACCESS_PATH, city: error.city }, { status: 429 })
     }
     return NextResponse.json({ error: "Не удалось сохранить изменения" }, { status: 500 })
   }
