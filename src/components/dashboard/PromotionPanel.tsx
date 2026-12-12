@@ -67,8 +67,8 @@ export default function PromotionPanel({ spentRub, activePromotions, paidCount, 
     <Stack gap="md">
       <ScenicBanner scene="payments">
         <Stack gap="sm" maw={520}>
-          <Text component="h1" fw={800} fz="h2">Оплаты</Text>
-          <Text>История платежей и продвижение объявлений</Text>
+          <Text component="h2" fw={800} fz="h2">Продвижение объявлений</Text>
+          <Text>Отдельная услуга для уже опубликованных объявлений</Text>
           <Button onClick={onViewListings} color="indigo" w="fit-content">Выбрать объявление</Button>
         </Stack>
       </ScenicBanner>
@@ -97,7 +97,7 @@ export default function PromotionPanel({ spentRub, activePromotions, paidCount, 
             <Stack align="center" gap={4} ta="center">
               <Text fw={700}>Продвижение в городских чатах LeWheel</Text>
               <Text size="sm" c="dimmed" maw={460}>
-                Выберите своё активное объявление и частоту публикаций. Оплата картой за 7 дней.
+                Выберите своё активное объявление и частоту публикаций. Стоимость указана за 7 дней.
               </Text>
             </Stack>
             <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">

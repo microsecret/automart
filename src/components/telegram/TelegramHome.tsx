@@ -24,7 +24,7 @@ const STORIES: readonly Story[] = [
   { key: "auctions", label: "Аукционы", href: "/telegram?tab=auctions", image: "auctions" },
   { key: "history", label: "Проверка", href: VEHICLE_HISTORY_MINI_APP_ROUTE, image: "history" },
   { key: "sell", label: "Продать", href: `${CREATE_VEHICLE_HREF}?source=telegram`, image: "sell", signedOnly: true },
-  { key: "promotions", label: "Продвижение", href: "/dashboard?tab=payments&from=telegram", image: "/images/ui/navigation-v1/wallet-96.webp", signedOnly: true },
+  { key: "promotions", label: "Оплатить", href: "/dashboard?tab=payments&from=telegram", image: "/images/ui/navigation-v1/wallet-96.webp", signedOnly: true },
   { key: "parts", label: "Запчасти", href: "/catalogs?from=telegram", image: "parts" },
   { key: "fuel", label: "Заправки", href: "/services/fuel-map?from=telegram", image: "fuel" },
   { key: "garage", label: "Гараж", href: "/dashboard?tab=garage&from=telegram", image: "garage" },
@@ -39,7 +39,7 @@ type Promo = { key: string; title: string; text: string; action: string; href: s
 const PROMOS: readonly Promo[] = [
   { key: "auctions", title: "Авто из Кореи, Японии и Китая", text: "Цена лота с комиссией и расчёт под ключ", action: "Смотреть лоты", href: "/telegram?tab=auctions", scene: "auctions", tone: "teal" },
   { key: "sell", title: "Продайте машину здесь", text: "Объявление бесплатно, покупатели из Telegram и с сайта", action: "Разместить", href: `${CREATE_VEHICLE_HREF}?source=telegram`, scene: "sell", tone: "amber", signedOnly: true },
-  { key: "promotions", title: "Продвижение объявления", text: "Тарифы, размещения и история оплат в вашем кабинете", action: "Открыть тарифы", href: "/dashboard?tab=payments&from=telegram", scene: "payments", tone: "teal", signedOnly: true },
+  { key: "promotions", title: "Пакеты объявлений", text: "Выберите город и оплатите 30 дней публикаций в Telegram Stars", action: "Купить пакет", href: "/dashboard?tab=payments&from=telegram", scene: "payments", tone: "teal", signedOnly: true },
   { key: "parts", title: "Запчасти по марке и VIN", text: "Каталоги производителей и магазины", action: "Открыть каталоги", href: "/catalogs?from=telegram", scene: "part-engine", tone: "blue" },
   { key: "fuel", title: "Цены на АЗС рядом", text: "Карта заправок с актуальными ценами", action: "Открыть карту", href: "/services/fuel-map?from=telegram", scene: "fuel", tone: "coral" },
 ]

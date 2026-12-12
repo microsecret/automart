@@ -19,6 +19,7 @@ import ShareInviteCard from "@/components/dashboard/ShareInviteCard"
 import GaragePanel, { type GarageResponse } from "@/components/dashboard/GaragePanel"
 import ScenicBanner from "@/components/ui/ScenicBanner"
 import SubscriptionsPanel from "@/components/dashboard/SubscriptionsPanel"
+import PublicationTariffs from "@/app/services/publication-access/publication-tariffs"
 import PromotionPanel, { type PromotionOrder } from "@/components/dashboard/PromotionPanel"
 import { FORUM_SIGNATURE_MAX } from "@/lib/forum"
 import AvatarUpload from "@/components/dashboard/AvatarUpload"
@@ -64,6 +65,7 @@ type DashboardFavorite = {
 }
 
 type DashboardResponse = {
+  publicationCities: { kazan: boolean; ufa: boolean }
   stats: {
     totalListings: number
     totalViews: number
@@ -551,9 +553,7 @@ function DashboardContent() {
 
         {tab === "payments" && (
           <Stack>
-            <Group justify="flex-start">
-              <Button component={Link} href="/services/publication-access" variant="light" color="teal">Тарифы публикаций в Казани и Уфе</Button>
-            </Group>
+            <PublicationTariffs embedded cities={data.publicationCities} />
             <PromotionPanel
               spentRub={stats.promotionSpentRub}
               activePromotions={stats.activePromotions}

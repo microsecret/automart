@@ -1,3 +1,4 @@
+import { publicationAccessEnabled } from "@/lib/publication-plans"
 import { NextResponse } from "next/server"
 import { requireUser } from "@/lib/api-session-guard"
 import { prisma } from "@/lib/prisma"
@@ -166,6 +167,7 @@ export async function GET(request: Request) {
     const partnerAccess = await checkPartnerAccess(userId, session.user.role)
 
     return NextResponse.json({
+      publicationCities: { kazan: publicationAccessEnabled("kazan"), ufa: publicationAccessEnabled("ufa") },
       stats: {
         totalListings: listingTotals._count,
         totalViews,

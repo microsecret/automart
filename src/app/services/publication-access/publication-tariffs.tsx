@@ -6,7 +6,7 @@ import { signIn, useSession } from "next-auth/react"
 import { useSearchParams } from "next/navigation"
 import { useRef, useState } from "react"
 import useSWR from "swr"
-import { Alert, Box, Button, Container, Group, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core"
+import { Alert, Box, Button, Container, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text, Title } from "@mantine/core"
 import { packageSize, PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, publicationCities, type PublicationCity, type PublicationScope } from "@/lib/publication-plans"
 import { useTelegramSession } from "@/lib/use-telegram-session"
 
@@ -17,19 +17,25 @@ const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short",
 }) + " МСК"
 
-export default function PublicationTariffs({ cities }: { cities: Record<PublicationCity, boolean> }) {
+export default function PublicationTariffs({ cities, embedded = false }: { embedded?: boolean; cities: Record<PublicationCity, boolean> }) {
   const search = useSearchParams()
   const city = search.get("city") === "ufa" ? "ufa" : "kazan"
-  return <CityTariffs key={city} city={city} enabled={cities[city]} />
+  const [scope, setScope] = useState<PublicationScope>("chat")
+  return <CityTariffs key={city} city={city} enabled={cities?.[city] ?? false}
+    embedded={embedded} selected={scope} onSelect={setScope} />
 }
 
-function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolean }) {
+function CityTariffs({ city, enabled, embedded, selected, onSelect }: {
+  city: PublicationCity; enabled: boolean; embedded: boolean
+  selected: PublicationScope; onSelect: (scope: PublicationScope) => void
+}) {
   const { status } = useSession()
   const search = useSearchParams()
   const api = `/api/publication-access?city=${city}`
   const [order, setOrder] = useState(search.get("order"))
   const [busy, setBusy] = useState<PlanId | null>(null)
   const [feedback, setFeedback] = useState("")
+  const [failedPlan, setFailedPlan] = useState<PlanId | null>(null)
   const telegramSession = useTelegramSession()
   const withinTelegram = telegramSession || search.get("from") === "telegram"
   const checkoutAttempt = useRef<{ plan: PlanId; id: string } | null>(null)
@@ -44,6 +50,8 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
   )
 
   async function buy(plan: PlanId) {
+    if (busy) return
+    setFailedPlan(plan)
     if (status !== "authenticated") {
       void signIn(undefined, { callbackUrl: PUBLICATION_ACCESS_PATH + `?city=${city}` + (withinTelegram ? "&from=telegram" : "") })
       return
@@ -89,10 +97,28 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
 
   const createPath = `/listings/create/vehicle?city=${city}` + (withinTelegram ? "&source=telegram" : "")
   return (
-    <Container size="lg" py="xl">
+    <Container size="lg" fluid={embedded} px={embedded ? 0 : undefined} py={embedded ? 0 : "xl"} w="100%">
       {withinTelegram && <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" />}
-      <Stack gap="xl">
-        <Paper radius="lg" p={{ base: "lg", sm: "xl" }} c="white" bg="#0b5059">
+      <Stack gap="md">
+        {embedded ? (
+          <Stack gap="sm">
+            <Group justify="space-between">
+              <Title order={1} fz="h2">Купить пакет на 30 дней</Title>
+              <Group gap="xs">
+                {(["kazan", "ufa"] as const).map(key => (
+                  <Button key={key} component={Link} disabled={Boolean(busy)}
+                    onClick={event => { if (busy) event.preventDefault() }}
+                    href={`/dashboard?tab=payments&city=${key}${withinTelegram ? "&from=telegram" : ""}`}
+                    color="#0b5059" variant={city === key ? "filled" : "light"}
+                    aria-current={city === key ? "page" : undefined}>{publicationCities[key].name}</Button>
+                ))}
+              </Group>
+            </Group>
+            <SegmentedControl fullWidth color="#0b5059" disabled={Boolean(busy)}
+              value={selected} onChange={value => { setFeedback(""); onSelect(value === "site" ? "site" : "chat") }}
+              data={[{ label: "Чат Telegram", value: "chat" }, { label: "Сайт и мини‑апп", value: "site" }]} />
+          </Stack>
+        ) : <Paper radius="lg" p={{ base: "lg", sm: "xl" }} c="white" bg="#0b5059">
           <Stack gap="sm">
             <Text fw={700} c="#f4c5a4">Авторынок {publicationCities[city].genitive}</Text>
             <Title order={1}>Тарифы публикаций</Title>
@@ -110,12 +136,12 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
               <Button component="a" href="https://t.me/lewheelbot" variant="white" color="dark">Открыть бота</Button>
             </Group>
           </Stack>
-        </Paper>
+        </Paper>}
         <Box>
           <Text fw={700}>{withinTelegram ? "Оплата в Telegram Stars" : "Оплата через ЮKassa"}</Text>
           <Text size="sm">Один платёж за весь пакет на 30 дней. Без автопродления. Для чата и сайта действуют отдельные пакеты.</Text>
         </Box>
-        {feedback && <Alert color="red" role="alert">{feedback}</Alert>}
+
         {error && <Alert color="yellow">{error.message}</Alert>}
         {order && data?.order && (
           <Alert color={data.order.startsAt ? "teal" : "blue"}>
@@ -126,11 +152,11 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
         )}
         {order && data && !data.order && <Alert color="gray">Активной оплаты по этому заказу нет.</Alert>}
         {!enabled && <Alert color="blue">Тарифы готовятся к запуску.</Alert>}
-        {(["chat", "site"] as PublicationScope[]).map(scope => {
+        {(embedded ? [selected] : ["chat", "site"] as PublicationScope[]).map(scope => {
           const allowance = data?.[scope]
           return (
             <Box component="section" key={scope}>
-              <Title order={2} mb="xs">{scope === "chat" ? `Чат ${publicationCities[city].genitive}` : "Сайт и мини‑апп"}</Title>
+              <Title order={2} mb="xs">{scope === "chat" ? `Чат ${publicationCities[city].genitive}` : `Сайт и мини‑апп · ${publicationCities[city].name}`}</Title>
               <Text c="dimmed">
                 {scope === "chat"
                   ? "Фото с подписью или альбом — одно объявление. Лимит обновляется в 00:00 МСК. Неиспользованные публикации за день не переносятся."
@@ -144,7 +170,11 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
                   {!allowance.remaining && allowance.retryAt && ` Текущий лимит до ${displayDate(allowance.retryAt)}.`}
                 </Text>
               )}
-              {scope === "chat" && data && !data.chat && <Text my="sm">Для тарифа чата нужна привязка Telegram к аккаунту.</Text>}
+              {scope === "chat" && data && !data.chat && <Alert color="blue" my="sm">
+                Для оплаты чата привяжите Telegram к аккаунту.
+                <Button component="a" href="https://t.me/lewheelbot?start=link" target="_blank" rel="noopener noreferrer"
+                  display="block" w="fit-content" mt="xs" color="#0b5059">Привязать Telegram</Button>
+              </Alert>}
               <SimpleGrid cols={{ base: 1, sm: 3 }} mt="md">
                 {(Object.entries(PUBLICATION_PLANS) as [PlanId, typeof PUBLICATION_PLANS[PlanId]][])
                   .filter(([, plan]) => plan.scope === scope)
@@ -160,9 +190,10 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
                           <Text fz={26} fw={800}>{withinTelegram ? `${plan.stars} ⭐` : `${plan.rub} ₽`}</Text>
                           <Text size="sm" c="dimmed">за 30 дней</Text>
                         </Group>
-                        <Button color="#0b5059" disabled={!enabled || status === "loading" || (busy !== null && busy !== id)}
+                        {failedPlan === id && feedback && <Alert color="red" role="alert">{feedback}</Alert>}
+                        <Button color="#0b5059" fullWidth size="md" disabled={!enabled || status === "loading" || (busy !== null && busy !== id)}
                           loading={busy === id} onClick={() => void buy(id)}>
-                          {status === "unauthenticated" ? "Войти и подключить" : "Подключить на 30 дней"}
+                          {status === "unauthenticated" ? "Войти и оплатить" : withinTelegram ? `Оплатить ${plan.stars} ⭐` : `Оплатить ${plan.rub} ₽`}
                         </Button>
                       </Stack>
                     </Paper>
@@ -171,6 +202,7 @@ function CityTariffs({ city, enabled }: { city: PublicationCity; enabled: boolea
             </Box>
           )
         })}
+        {embedded && <Text size="sm">Бесплатно раз в 30 дней — одно объявление в чате и одно на сайте или в мини‑аппе.</Text>}
         <Text size="sm" c="dimmed">Если продлить заранее, новый период начнётся после текущего. Продвижение отдельных объявлений оплачивается отдельно.</Text>
       </Stack>
     </Container>
