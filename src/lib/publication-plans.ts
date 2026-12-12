@@ -6,9 +6,6 @@ export const PUBLICATION_PLANS = {
   chat1: { scope: "chat", limit: 1, rub: 300, stars: 150 },
   chat3: { scope: "chat", limit: 3, rub: 690, stars: 350 },
   chat5: { scope: "chat", limit: 5, rub: 990, stars: 500 },
-  site5: { scope: "site", limit: 5, rub: 300, stars: 150 },
-  site15: { scope: "site", limit: 15, rub: 590, stars: 300 },
-  site30: { scope: "site", limit: 30, rub: 890, stars: 450 },
 } as const
 
 export function packageSize(plan: { scope: PublicationScope; limit: number }) {
@@ -32,9 +29,10 @@ export const publicationCities = {
   ufa: { name: "Уфа", genitive: "Уфы", chatId: "-1001194725119" },
 } as const
 export type PublicationCity = keyof typeof publicationCities
-export type LedgerScope = PublicationScope | `ufa.${PublicationScope}`
+type LedgerChannel = PublicationScope | "all"
+export type LedgerScope = LedgerChannel | `ufa.${LedgerChannel}`
 
-export function ledgerScope(city: PublicationCity, scope: PublicationScope): LedgerScope {
+export function ledgerScope(city: PublicationCity, scope: LedgerChannel): LedgerScope {
   // Existing Kazan orders and album decisions keep their original keys.
   return city === "ufa" ? `ufa.${scope}` : scope
 }

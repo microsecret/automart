@@ -553,14 +553,15 @@ function DashboardContent() {
 
         {tab === "payments" && (
           <Stack>
-            <PublicationTariffs embedded cities={data.publicationCities} />
             <PromotionPanel
               spentRub={stats.promotionSpentRub}
               activePromotions={stats.activePromotions}
               paidCount={stats.promotionPaidCount}
               orders={data.promotionOrders}
               onViewListings={() => selectTab("listings")}
-            />
+            >
+              <PublicationTariffs embedded cities={data.publicationCities} />
+            </PromotionPanel>
           </Stack>
         )}
 

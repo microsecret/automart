@@ -3,35 +3,37 @@ import { normalizeListingCity } from "@/lib/listing-city"
 import { prisma } from "@/lib/prisma"
 import { packageBalance, moscowDayStart, PUBLICATION_PERIOD, publicationAccessEnabled, publicationPlan, ledgerScope, publicationCities, type PublicationCity, type LedgerScope } from "./publication-plans"
 
-function orderOwner(scope: LedgerScope, subject: string) {
-  return scope.endsWith("chat") ? { telegramId: subject } : { userId: subject }
-}
-
 export async function publicationAllowance(tx: Prisma.TransactionClient, scope: LedgerScope, subject: string, now: Date) {
-  const order = await tx.publicationOrder.findFirst({
-    where: { scope, ...orderOwner(scope, subject), startsAt: { lte: now }, expiresAt: { gt: now } },
+  // Resolve the current linked account on every chat write. Paid usage follows
+  // the account even after a Telegram relink. Free slots keep their old keys.
+  const userId = scope.endsWith("chat")
+    ? (await tx.user.findUnique({ where: { telegramId: subject }, select: { id: true } }))?.id
+    : subject
+  const shared = ledgerScope(scope.startsWith("ufa.") ? "ufa" : "kazan", "all")
+  const order = userId ? await tx.publicationOrder.findFirst({
+    where: { scope: shared, userId, startsAt: { lte: now }, expiresAt: { gt: now } },
     orderBy: { startsAt: "desc" },
-  })
+  }) : null
   const plan = publicationPlan(order?.plan)
-  if (order?.startsAt && order.expiresAt && plan) {
+  if (userId && order?.startsAt && order.expiresAt && plan) {
     const dayStart = moscowDayStart(now.getTime())
-    const usedAt = scope.endsWith("chat") ? new Date(Math.max(dayStart, order.startsAt.getTime())) : order.startsAt
-    const used = await tx.publicationUse.count({ where: { scope, subject, allowed: true, usedAt: { gte: usedAt } } })
-    // A rolling 30-day period can intersect 31 Moscow calendar dates.
-    const periodUsed = plan.scope === "chat"
-      ? await tx.publicationUse.count({ where: { scope, subject, allowed: true, usedAt: { gte: order.startsAt, lt: order.expiresAt } } })
-      : used
-    const { periodRemaining, remaining } = packageBalance(plan, used, periodUsed)
-    const reset = plan.scope === "chat" && periodRemaining > 0
+    const ledger = { scope: shared, subject: userId }
+    const uses = await tx.publicationUse.findMany({
+      where: { ...ledger, allowed: true, usedAt: { gte: order.startsAt, lt: order.expiresAt } },
+      select: { usedAt: true },
+    })
+    const today = uses.filter(use => use.usedAt.getTime() >= dayStart).length
+    const balance = packageBalance(plan, today, uses.length)
+    const retryAt = balance.periodRemaining
       ? new Date(Math.min(dayStart + 86_400_000, order.expiresAt.getTime()))
       : order.expiresAt
-    return { periodRemaining, remaining, retryAt: reset, expiresAt: order.expiresAt, free: false }
+    return { ...balance, retryAt, expiresAt: order.expiresAt, free: false, ledger }
   }
   const last = await tx.publicationUse.findFirst({
     where: { scope, subject, allowed: true, free: true, usedAt: { gt: new Date(now.getTime() - PUBLICATION_PERIOD) } },
     orderBy: { usedAt: "desc" },
   })
-  return { remaining: last ? 0 : 1, retryAt: last ? new Date(last.usedAt.getTime() + PUBLICATION_PERIOD) : null, expiresAt: null, free: true }
+  return { ledger: undefined, remaining: last ? 0 : 1, retryAt: last ? new Date(last.usedAt.getTime() + PUBLICATION_PERIOD) : null, expiresAt: null, free: true }
 }
 
 export async function recordPublication(tx: Prisma.TransactionClient, scope: LedgerScope, subject: string, key: string) {
@@ -48,13 +50,13 @@ export async function recordPublication(tx: Prisma.TransactionClient, scope: Led
   const allowed = allowance.remaining > 0
   return tx.publicationUse.update({
     where: { key },
-    data: { allowed, free: allowance.free, usedAt: now, retryAt: allowed ? null : allowance.retryAt },
+    data: { ...allowance.ledger, allowed, free: allowance.free, usedAt: now, retryAt: allowed ? null : allowance.retryAt },
   })
 }
 
 export class PublicationLimitError extends Error {
   constructor(readonly retryAt: Date | null, readonly city: PublicationCity) {
-    super(`Лимит публикаций для города ${publicationCities[city].name} исчерпан. Чтобы разместить больше объявлений, выберите тариф.`)
+    super(`Лимит публикаций для города ${publicationCities[city].name} исчерпан. Проверьте остаток и дату обновления в разделе «Оплаты и тарифы».`)
   }
 }
 

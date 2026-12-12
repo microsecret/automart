@@ -11,7 +11,7 @@ test("Chat day 31 cannot extend a fully used 30-day package", () => {
     assert.equal(packageBalance(plan, 0, total - 1).remaining, 1)
     assert.equal(packageBalance(plan, 0, total).remaining, 0)
   }
-  assert.deepEqual(packageBalance(PUBLICATION_PLANS.site15, 9, 9), { remaining: 6, periodRemaining: 6 })
+  assert.deepEqual(Object.keys(PUBLICATION_PLANS), ["chat1", "chat3", "chat5"])
 })
 
 test("RUB redirect keeps the city, order metadata and idempotency key", async t => {

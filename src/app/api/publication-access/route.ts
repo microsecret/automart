@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
   const userId = auth.session.user.id
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { telegramId: true } })
   const orderId = request.nextUrl.searchParams.get("order")
-  let order = orderId ? await prisma.publicationOrder.findFirst({ where: { id: orderId, userId, scope: { in: [ledgerScope(city, "chat"), ledgerScope(city, "site")] } } }) : null
+  let order = orderId ? await prisma.publicationOrder.findFirst({ where: { id: orderId, userId, scope: ledgerScope(city, "all") } }) : null
   const config = yookassaConfig()
   if (order?.currency === "RUB" && !order.startsAt && order.paymentId && config) {
     try {
@@ -32,11 +32,11 @@ export async function GET(request: NextRequest) {
     }
   }
   const now = new Date()
-  const [site, chat] = await Promise.all([
-    publicationAllowance(prisma, ledgerScope(city, "site"), userId, now),
-    user.telegramId ? publicationAllowance(prisma, ledgerScope(city, "chat"), user.telegramId, now) : null,
-  ])
-  return NextResponse.json({ enabled: true, site, chat, order: order && { startsAt: order.startsAt, expiresAt: order.expiresAt } })
+  const { ledger, ...site } = await publicationAllowance(prisma, ledgerScope(city, "site"), userId, now)
+  const chat = user.telegramId && !ledger
+    ? await publicationAllowance(prisma, ledgerScope(city, "chat"), user.telegramId, now)
+    : null
+  return NextResponse.json({ enabled: true, linked: Boolean(user.telegramId), site, chat: chat && { remaining: chat.remaining, retryAt: chat.retryAt }, order: order && { startsAt: order.startsAt, expiresAt: order.expiresAt } })
 }
 
 export async function POST(request: NextRequest) {
@@ -63,9 +63,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Откройте мини‑апп заново и войдите через Telegram" }, { status: 403 })
     }
   }
-  if (plan.scope === "chat" && !telegramId) {
-    return NextResponse.json({ error: "Для тарифа чата привяжите Telegram или откройте мини‑апп" }, { status: 409 })
-  }
   const currency = stars ? "XTR" : "RUB"
   const amount = stars ? plan.stars : plan.rub
   const config = stars ? null : yookassaConfig()
@@ -73,14 +70,14 @@ export async function POST(request: NextRequest) {
   try {
     const order = await prisma.publicationOrder.upsert({
       where: { id: body.id },
-      create: { id: body.id, userId, telegramId, plan: body.plan, scope: ledgerScope(city, plan.scope), currency, amount },
+      create: { id: body.id, userId, telegramId, plan: body.plan, scope: ledgerScope(city, "all"), currency, amount },
       update: {},
     })
-    if (order.userId !== userId || order.scope !== ledgerScope(city, plan.scope) || order.telegramId !== telegramId || order.plan !== body.plan || order.currency !== currency || order.amount !== amount || order.startsAt) {
+    if (order.userId !== userId || order.scope !== ledgerScope(city, "all") || order.telegramId !== telegramId || order.plan !== body.plan || order.currency !== currency || order.amount !== amount || order.startsAt) {
       return NextResponse.json({ error: "Этот заказ уже обработан. Обновите страницу тарифов" }, { status: 409 })
     }
-    const title = `${publicationCities[city].name} · ${plan.scope === "chat" ? "Чат" : "Сайт"} · ${packageSize(plan)} за 30 дней`
-    const description = plan.scope === "chat" ? `${title}, лимит в сутки — ${plan.limit}` : title
+    const title = `${publicationCities[city].name} · до ${packageSize(plan)} за 30 дней`
+    const description = `${title}. Общий лимит для чата, сайта и мини‑аппа — ${plan.limit} в сутки.`
     if (stars) {
       const url = await telegramApi<string>("createInvoiceLink", {
         title, description, payload: `pub:${order.id}`,

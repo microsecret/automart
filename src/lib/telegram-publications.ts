@@ -26,7 +26,7 @@ function noticeContent(city: PublicationCity) {
     "📸 Фото с подписью или альбом считаются одним объявлением.",
     "",
     "📣 <b>Хотите разместить больше?</b>",
-    "Пакеты чата на <b>30 дней</b>\n• 1 в сутки — до 30 объявлений\n• 3 в сутки — до 90\n• 5 в сутки — до 150\nЦена указана за весь пакет. Для сайта — отдельные тарифы.",
+    "Единые пакеты на <b>30 дней</b>\n• 1 в сутки — до 30 объявлений\n• 3 в сутки — до 90\n• 5 в сутки — до 150\nОдин лимит на чат, сайт и мини‑апп в выбранном городе.",
   ].join("\n")
   return { buttons, caption }
 }
@@ -112,7 +112,7 @@ export async function moderateCityPublication(input: {
   `
   if (locked) {
     const available = result.retryAt?.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" })
-    const note = `🚗 <b>Лимит объявлений в чате исчерпан</b>\n${available ? `Текущий лимит действует до ${available} МСК.\n` : ""}Чтобы разместить больше объявлений в чате, выберите тариф. На сайте действует своё бесплатное размещение.\n\n${caption}`
+    const note = `🚗 <b>Лимит объявлений в чате исчерпан</b>\n${available ? `Текущий лимит действует до ${available} МСК.\n` : ""}Проверьте остаток пакета в разделе «Оплаты и тарифы».\n\n${caption}`
     void sendCityNotice(city, buttons, note)
       .then(sent => scheduleTelegramMessageCleanup(input.chatId, sent.message_id))
       .catch(error => console.error("City notice:", error instanceof Error ? error.name : "UnknownError"))
