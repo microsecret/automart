@@ -217,7 +217,21 @@ export async function GET(request: NextRequest) {
       prisma.telegramContact.count({ where: { blocked: true } }),
     ])
 
+    const [cohort] = await prisma.$queryRaw<Array<{ starts: bigint; completions: bigint }>>`
+      SELECT COUNT(*) AS starts, COUNT(searchCompletedAt) AS completions FROM TelegramContact
+      WHERE searchStartedAt >= ${current.from} AND searchStartedAt < ${current.to}`
+      .catch(() => [])
+    const organic = events.filter(e => e.trafficSource === "ORGANIC_SEARCH" && e.sessionKey)
+    const sessions = (rows: typeof organic) => new Set(rows.map(e => e.sessionKey)).size
     return NextResponse.json({
+      searchFunnel: {
+        sessions: sessions(organic),
+        guides: sessions(organic.filter(e => e.path === "/guides" || e.path.startsWith("/guides/"))),
+        signup: sessions(organic.filter(e => e.path === "/auth/signup")),
+        starts: cohort ? Number(cohort.starts) : null,
+        completions: cohort ? Number(cohort.completions) : null,
+        limited: events.length >= 50000,
+      },
       bot: {
         total: botTotal,
         day: botDay,

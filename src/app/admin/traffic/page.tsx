@@ -18,6 +18,7 @@ type TrafficResponse = {
   periodLabel: string
   totals: { views: number; uniqueVisitors: number; previousVisitors: number; change: number | null }
   totalsExtra: { viewsPerVisit: number; bounceRate: number; signedInVisitors: number; signedInShare: number; returningVisitors: number; newVisitors: number; returningShare: number }
+  searchFunnel?: { sessions: number; guides: number; signup: number; starts: number | null; completions: number | null; limited: boolean }
   sources: Row[]
   referers: Row[]
   devices: Row[]
@@ -211,6 +212,29 @@ export default function TrafficPage() {
                     Заблокировали бота: {data.bot.blocked} — им рассылка больше не уходит.
                   </Text>
                 )}
+              </Card>
+            )}
+
+            {data?.searchFunnel && (
+              <Card withBorder radius="md" p="md">
+                <Title order={3} size="h4">Из поиска в регистрацию</Title>
+                <SimpleGrid cols={{ base: 2, md: 5 }} mt="sm">
+                  {Object.entries({
+                    "Сессии из поиска": data.searchFunnel.sessions,
+                    "Открыли гиды": data.searchFunnel.guides,
+                    "Открыли регистрацию": data.searchFunnel.signup,
+                    "Запустили бота": data.searchFunnel.starts,
+                    "Завершили за 7 дней": data.searchFunnel.completions,
+                  }).map(([label, value]) => <Box key={label}>
+                    <Text fw={800} size="xl">{value ?? "—"}</Text><Text size="xs">{label}</Text>
+                  </Box>)}
+                </SimpleGrid>
+                <Text size="xs" c="dimmed" mt="sm">
+                  Первые три показателя учитывают сессии с поисковым источником. Гиды открывать необязательно.
+                  В Telegram считаем запуски с меткой поиска за выбранный период у людей без аккаунта.
+                  Завершения обновляются ещё 7 дней после запуска. Метка может потеряться при смене устройства.
+                  {data.searchFunnel.limited && " Веб-статистика ограничена последними 50 000 просмотров."}
+                </Text>
               </Card>
             )}
 

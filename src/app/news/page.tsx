@@ -1,5 +1,6 @@
 import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
+import Link from "next/link"
 import NewsListClient from "./NewsListClient"
 import { getNewsPage } from "@/lib/news-feed"
 
@@ -21,14 +22,19 @@ export default async function NewsPage() {
   const initialPage = await getNewsPage({ page: 1, limit: 20 })
 
   return (
-    <NewsListClient
-      initialData={{
-        ...initialPage,
-        news: initialPage.news.map((article) => ({
-          ...article,
-          publishedAt: article.publishedAt.toISOString(),
-        })),
-      }}
-    />
+    <>
+      <div style={{ maxWidth: 1280, margin: "12px auto", paddingInline: 16 }}>
+        <Link href="/guides">Гиды LeWheel · сравнить цены по моделям и годам выпуска →</Link>
+      </div>
+      <NewsListClient
+        initialData={{
+          ...initialPage,
+          news: initialPage.news.map((article) => ({
+            ...article,
+            publishedAt: article.publishedAt.toISOString(),
+          })),
+        }}
+      />
+    </>
   )
 }

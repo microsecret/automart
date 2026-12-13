@@ -1,3 +1,5 @@
+import { buyerGuides } from "@/lib/buyer-guides"
+import { marketGuides } from "@/lib/market-guides"
 import { MetadataRoute } from "next"
 import { prisma } from "@/lib/prisma"
 import { newsHref } from "@/lib/news"
@@ -15,7 +17,7 @@ import { groupHref } from "@/lib/product-group-pages"
 import { PUBLIC_PART_WHERE } from "@/lib/parts-catalog-offers"
 import { CITY_COORDINATES } from "@/lib/cities"
 
-export const dynamic = "force-dynamic"
+export const revalidate = 1800
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getSiteUrl()
@@ -30,7 +32,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
        Отзывы добавлены: их ищут по названию сети и по имени продавца, а
        поисковик о странице не знал вовсе. */
-    "", "/brands", "/news", "/about", "/help", "/reviews",
+    "", "/guides", ...buyerGuides.map(g => "/guides/" + g.slug),
+    ...(await marketGuides().catch(() => [])).map(g => "/guides/" + g.slug),
+    "/brands", "/news", "/about", "/help", "/reviews",
     "/category/cars", "/category/moto", "/category/trucks", "/category/special",
     "/category/water", "/category/air",
     "/services", "/services/valuation", "/services/history-check", "/services/smart-matching", "/services/safe-deal", "/services/legal-documents", "/services/fuel-map",

@@ -52,6 +52,7 @@ const SECTIONS: Array<{ test: (path: string) => boolean; section: TrafficSection
   { test: (p) => p.startsWith("/services"), section: { key: "services", label: "Прочие сервисы", group: "SERVICES" } },
 
   { test: (p) => p.startsWith("/forum"), section: { key: "forum", label: "Форум", group: "COMMUNITY" } },
+  { test: (p) => p === "/guides" || p.startsWith("/guides/"), section: { key: "guides", label: "Гиды и цены", group: "COMMUNITY" } },
   { test: (p) => p.startsWith("/news"), section: { key: "news", label: "Новости", group: "COMMUNITY" } },
   { test: (p) => p.startsWith("/messages"), section: { key: "messages", label: "Сообщения", group: "COMMUNITY" } },
 

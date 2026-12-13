@@ -1,3 +1,4 @@
+import { searchEntry } from "@/lib/search-entry"
 import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
@@ -36,7 +37,7 @@ function classifyTrafficSource(referer: string, utmSource: string, request: Next
     const host = new URL(referer).hostname.toLocaleLowerCase("en-US")
     const ownHost = request.nextUrl.hostname.toLocaleLowerCase("en-US")
     if (!host || host === ownHost || host.endsWith(`.${ownHost}`)) return "INTERNAL"
-    if (/google\.|yandex\.|bing\.|mail\.ru$|duckduckgo\./.test(host)) return "ORGANIC_SEARCH"
+    if (searchEntry(referer)) return "ORGANIC_SEARCH"
     if (/(?:^|\.)(?:t\.me|telegram\.me|vk\.com|ok\.ru|youtube\.com|rutube\.ru)$/.test(host)) return "SOCIAL"
     return "REFERRAL"
   } catch {

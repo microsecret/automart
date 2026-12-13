@@ -1,5 +1,6 @@
 "use client"
 
+import { searchSignup } from "@/lib/search-entry"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Alert, Anchor, Button, Group, Paper, Stack, Text, ThemeIcon } from "@mantine/core"
@@ -14,9 +15,13 @@ const STEPS = [
 
 export default function SignUpForm() {
   const [callbackUrl, setCallbackUrl] = useState("/dashboard")
+  const [start, setStart] = useState("register")
   const botUsername = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME
 
   useEffect(() => {
+    try {
+      if (searchSignup(sessionStorage.getItem("lewheel-analytics-attribution-v1"))) setStart("register_search")
+    } catch { /* Private browsing can disable storage. */ }
     const params = new URLSearchParams(window.location.search)
     setCallbackUrl(resolveSignInCallback(params.get("callbackUrl"), window.location.origin) ?? "/dashboard")
   }, [])
@@ -48,7 +53,7 @@ export default function SignUpForm() {
       {botUsername ? (
         <Button
           component="a"
-          href={`https://t.me/${botUsername}?start=register`}
+          href={`https://t.me/${botUsername}?start=${start}`}
           target="_blank"
           rel="noreferrer"
           color="indigo"

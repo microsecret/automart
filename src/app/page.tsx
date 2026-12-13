@@ -77,6 +77,7 @@ export default async function RootPage() {
           <p><strong>Заказ из-за рубежа</strong><br />Откройте <Link href="/auctions">карточку лота</Link> и сопоставьте расчёт с доставкой и таможенными платежами с ценой в своём городе.</p>
           <p><strong>Перед осмотром</strong><br /><Link href="/services/history-check">Проверьте историю по VIN или госномеру</Link>. Сверьте VIN с документами и уточните у продавца сведения, которых нет в отчёте.</p>
         </div>
+        <p><Link href="/guides">Гиды покупателя и продавца · цены и пробеги по моделям →</Link></p>
       </section>
       <div className="home-forum-slot">
         <Suspense fallback={null}>

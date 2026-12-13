@@ -454,12 +454,13 @@ async function handleMessage(message: TelegramMessage) {
   // «Начать». До этого человек, не подтвердивший телефон, нигде не
   // сохранялся — а таких большинство, и именно они аудитория рассылки.
   if (message.chat.type === "private") {
-    void touchTelegramContact({
+    const touched = touchTelegramContact({
       telegramId,
       username: message.from.username,
       firstName: message.from.first_name,
       lastName: message.from.last_name,
     })
+    if (message.text?.trim().toLowerCase() === "/start register_search") await touched
   }
 
   if (message.chat.type === "group" || message.chat.type === "supergroup") {
@@ -505,6 +506,11 @@ async function handleMessage(message: TelegramMessage) {
   if (message.text?.trim().toLowerCase().startsWith("/start")) {
     if (message.chat.type === "private") {
       const user = await getTelegramUser(telegramId)
+      if (!user && /^\/start register_search$/i.test(message.text.trim())) {
+        await prisma.$executeRaw`UPDATE "TelegramContact" SET searchStartedAt = ${new Date()}
+          WHERE telegramId = ${telegramId} AND registered = 0 AND searchStartedAt IS NULL`
+          .catch(() => console.warn("Search start attribution unavailable"))
+      }
       await sendRegistrationStep(chatId, getTelegramRegistrationStep(user), message.from.first_name, user?.name)
     }
     else {
@@ -692,6 +698,11 @@ async function handleMessage(message: TelegramMessage) {
 
       try {
         await completeTelegramRegistration(telegramId, message.text.trim())
+        const finished = new Date()
+        await prisma.$executeRaw`UPDATE "TelegramContact" SET searchCompletedAt = ${finished}
+          WHERE telegramId = ${telegramId} AND searchCompletedAt IS NULL
+          AND searchStartedAt BETWEEN ${new Date(finished.getTime() - 7 * 86400000)} AND ${finished}`
+          .catch(() => console.warn("Search completion attribution unavailable"))
         // Отмечаем в учёте контактов: в рассылке эти люди отделяются от тех,
         // кто открыл бота и до конца не дошёл.
         void touchTelegramContact({

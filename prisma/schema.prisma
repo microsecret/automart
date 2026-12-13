@@ -1198,6 +1198,9 @@ model SavedSearchDelivery {
 }
 
 model TelegramContact {
+  /// Первый запуск с меткой поиска и завершение в течение семи дней.
+  searchStartedAt DateTime?
+  searchCompletedAt DateTime?
   telegramId String  @id
   username   String?
   firstName  String?
