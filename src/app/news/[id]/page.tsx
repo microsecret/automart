@@ -86,9 +86,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       publishedTime: news.publishedAt.toISOString(),
       modifiedTime: news.updatedAt.toISOString(),
       authors: news.author ? [news.author] : undefined,
-      images: news.imageUrl ? [{ url: news.imageUrl, alt: news.title }] : undefined,
+      images: [{ url: news.imageUrl || "/share/home.jpg", alt: news.title }],
     },
-    twitter: { card: "summary_large_image", title, description, images: news.imageUrl ? [news.imageUrl] : undefined },
+    twitter: { card: "summary_large_image", title, description, images: [news.imageUrl || "/share/home.jpg"] },
   }
 }
 

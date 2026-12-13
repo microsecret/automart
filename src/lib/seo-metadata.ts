@@ -8,11 +8,26 @@ type SeoMetadataInput = {
   image?: string
 }
 
-/** One canonical social/search presentation for every public landing page. */
-/** Картинка ссылки, когда своей у страницы нет. */
-export const DEFAULT_SOCIAL_IMAGE = "/images/home/automarket-hero.png"
+export const DEFAULT_SOCIAL_IMAGE = "/share/home.jpg"
 
-export function buildSeoMetadata({ title, description, canonical, keywords, image = DEFAULT_SOCIAL_IMAGE }: SeoMetadataInput): Metadata {
+const covers: Record<string, string> = {
+  "services/history-check": "garage", "services/valuation": "valuation",
+  "services/smart-matching": "buy", "services/fuel-map": "fuel",
+  "services/legal-documents": "legal-documents", "services/safe-deal": "payments",
+  "services/publication-access": "sell", services: "garage", telegram: "telegram",
+  category: "buy", "category/parts": "parts", search: "buy", brands: "buy",
+  auctions: "auctions", catalogs: "parts", artikul: "parts", avtotovary: "parts",
+  "parts-finder": "parts", sell: "store", store: "store", legal: "legal-documents",
+  help: "help", forum: "forum",
+}
+
+function socialImage(canonical: string) {
+  const [section, page] = canonical.split(/[?#]/)[0].split("/").filter(Boolean)
+  const key = [section + "/" + page, section].find(k => Object.hasOwn(covers, k))
+  return key ? "/share/" + covers[key] + ".jpg" : DEFAULT_SOCIAL_IMAGE
+}
+
+export function buildSeoMetadata({ title, description, canonical, keywords, image = socialImage(canonical) }: SeoMetadataInput): Metadata {
   return {
     title,
     description,
@@ -26,7 +41,10 @@ export function buildSeoMetadata({ title, description, canonical, keywords, imag
       title,
       description,
       url: canonical,
-      images: [{ url: image, alt: title }],
+      images: [{
+        url: image, alt: title,
+        ...(image.startsWith("/share/") ? { width: 1200, height: 630, type: "image/jpeg" } : {}),
+      }],
     },
     twitter: {
       card: "summary_large_image",

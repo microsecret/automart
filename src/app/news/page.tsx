@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import NewsListClient from "./NewsListClient"
 import { getNewsPage } from "@/lib/news-feed"
@@ -5,24 +6,11 @@ import { getNewsPage } from "@/lib/news-feed"
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Автомобильные новости России и мира",
-  description: "Свежие автомобильные новости: модели, технологии, рынок, цены и транспорт. Отобранные редакцией публикации в удобном формате.",
-  alternates: { canonical: "/news" },
-  openGraph: {
+  ...buildSeoMetadata({
     title: "Автомобильные новости России и мира",
-    description: "Свежие новости автомобилей, транспорта и авторынка.",
-    type: "website",
-    images: [{
-      url: "/images/home/automarket-hero.png",
-      alt: "Автомобильные новости LeWheel",
-    }],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Автомобильные новости России и мира",
-    description: "Свежие новости автомобилей, транспорта и авторынка.",
-    images: ["/images/home/automarket-hero.png"],
-  },
+    description: "Свежие автомобильные новости: модели, технологии, рынок, цены и транспорт. Отобранные редакцией публикации в удобном формате.",
+    canonical: "/news",
+  }),
 }
 
 export default async function NewsPage() {

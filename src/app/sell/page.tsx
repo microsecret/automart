@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import {
@@ -8,9 +9,11 @@ import SellerOnboardingForm from "@/components/store/SellerOnboardingForm"
 import styles from "./sell.module.css"
 
 export const metadata: Metadata = {
-  title: "Откройте магазин автотоваров на LeWheel",
-  description: "Свой интернет-магазин запчастей, масел, автохимии и аксессуаров на маркетплейсе LeWheel: витрина, загрузка прайса, заказы и заявки покупателей.",
-  alternates: { canonical: "/sell" },
+  ...buildSeoMetadata({
+    title: "Откройте магазин автотоваров на LeWheel",
+    description: "Свой интернет-магазин запчастей, масел, автохимии и аксессуаров на маркетплейсе LeWheel: витрина, загрузка прайса, заказы и заявки покупателей.",
+    canonical: "/sell",
+  }),
 }
 
 /* Только то, что площадка делает уже сейчас: обещания без кода за ними

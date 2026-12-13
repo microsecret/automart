@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -27,11 +28,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!group) return { title: "Раздел не найден", robots: { index: false, follow: false } }
   const count = await countInGroup(group.key)
   return {
-    title: `${group.label} — купить в магазинах LeWheel`,
-    description: count > 0
-      ? `${group.label}: ${count} предложений магазинов с ценами и сроками. Фильтры по характеристикам, производителю и наличию.`
-      : `${group.label}: как выбрать, какие характеристики сравнивать и что требует закон. Подписка на поступление.`,
-    alternates: { canonical: groupHref(group) },
+    ...buildSeoMetadata({
+      title: `${group.label} — купить в магазинах LeWheel`,
+      description: count > 0
+        ? `${group.label}: ${count} предложений магазинов с ценами и сроками. Фильтры по характеристикам, производителю и наличию.`
+        : `${group.label}: как выбрать, какие характеристики сравнивать и что требует закон. Подписка на поступление.`,
+      canonical: groupHref(group),
+    }),
     /* Пустой раздел — не ответ на запрос о покупке: в индекс
        страница попадает, когда в ней появляются товары. */
     robots: count > 0 ? { index: true, follow: true } : { index: false, follow: true },

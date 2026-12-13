@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import SectionArtworkHeader from "@/components/ui/SectionArtworkHeader"
 import type { Metadata } from "next"
 import Link from "next/link"
@@ -23,8 +24,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!section) return { title: "Раздел не найден" }
 
   return {
-    title: `${section.title} — форум LeWheel`,
-    description: section.description || `Обсуждения в разделе «${section.title}» на форуме автолюбителей LeWheel.`,
+    ...buildSeoMetadata({
+      title: `${section.title} — форум LeWheel`,
+      description: section.description || `Обсуждения в разделе «${section.title}» на форуме автолюбителей LeWheel.`,
+      canonical: `/forum/${slug}`,
+    }),
   }
 }
 

@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     where: { slug, deletedAt: null },
     select: {
       title: true,
-      section: { select: { title: true } },
+      section: { select: { title: true, slug: true } },
       posts: { where: { deletedAt: null }, orderBy: { createdAt: "asc" }, take: 1, select: { content: true } },
     },
   })
@@ -41,8 +42,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const excerpt = stripForumMarkup(topic.posts[0]?.content || "").slice(0, 155)
 
   return {
-    title: `${topic.title} — ${topic.section.title} — форум LeWheel`,
-    description: excerpt || `Обсуждение «${topic.title}» на форуме автолюбителей LeWheel.`,
+    ...buildSeoMetadata({
+      title: `${topic.title} — ${topic.section.title} — форум LeWheel`,
+      description: excerpt || `Обсуждение «${topic.title}» на форуме автолюбителей LeWheel.`,
+      canonical: `/forum/${topic.section.slug}/${slug}`,
+    }),
   }
 }
 

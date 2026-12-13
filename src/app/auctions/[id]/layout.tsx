@@ -90,8 +90,8 @@ export async function generateMetadata({ params }: LayoutProps): Promise<Metadat
     title,
     description,
     alternates: { canonical },
-    openGraph: { type: "website", title, description, url: canonical, images: image ? [{ url: image, alt: title }] : undefined },
-    twitter: { card: "summary_large_image", title, description, images: image ? [image] : undefined },
+    openGraph: { type: "website", title, description, url: canonical, images: [{ url: image || "/share/auctions.jpg", alt: title }] },
+    twitter: { card: "summary_large_image", title, description, images: [image || "/share/auctions.jpg"] },
   }
 }
 

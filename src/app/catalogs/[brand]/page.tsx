@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -19,9 +20,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const brand = findCatalogBrand(slug)
   if (!brand) return { title: "Марка не найдена", robots: { index: false, follow: false } }
   return {
-    title: `Запчасти ${brand.name} — каталог по моделям`,
-    description: `Каталог запчастей ${brand.name}: ${brand.models.slice(0, 6).join(", ")} и другие модели. Узлы, предложения магазинов, подбор по VIN.`,
-    alternates: { canonical: catalogHref(brand.name) },
+    ...buildSeoMetadata({
+      title: `Запчасти ${brand.name} — каталог по моделям`,
+      description: `Каталог запчастей ${brand.name}: ${brand.models.slice(0, 6).join(", ")} и другие модели. Узлы, предложения магазинов, подбор по VIN.`,
+      canonical: catalogHref(brand.name),
+    }),
   }
 }
 

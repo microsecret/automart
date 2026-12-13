@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { prisma } from "@/lib/prisma"
@@ -10,9 +11,11 @@ import styles from "@/components/catalogs/catalogs.module.css"
 export const revalidate = 1800
 
 export const metadata: Metadata = {
-  title: "Автотовары: масла, автохимия, аксессуары, шины и запчасти",
-  description: "Каталог автотоваров LeWheel: моторные масла и жидкости, аккумуляторы, шины и диски, автохимия, аксессуары и инструмент от магазинов с проверенными реквизитами.",
-  alternates: { canonical: "/avtotovary" },
+  ...buildSeoMetadata({
+    title: "Автотовары: масла, автохимия, аксессуары, шины и запчасти",
+    description: "Каталог автотоваров LeWheel: моторные масла и жидкости, аккумуляторы, шины и диски, автохимия, аксессуары и инструмент от магазинов с проверенными реквизитами.",
+    canonical: "/avtotovary",
+  }),
 }
 
 /** Все отделы и товарные группы — вход в каталог автотоваров. */

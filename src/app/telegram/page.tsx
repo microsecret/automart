@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import Script from "next/script"
@@ -8,8 +9,11 @@ import "./telegram.css"
 export const revalidate = 300
 
 export const metadata: Metadata = {
-  title: "LeWheel в Telegram",
-  description: "Приложение Авторынка: свежие объявления транспорта, аукционы и подача объявления прямо в Telegram.",
+  ...buildSeoMetadata({
+    title: "LeWheel — мини-приложение в Telegram",
+    description: "Смотрите автомобили и аукционы, находите запчасти и размещайте объявления прямо в Telegram.",
+    canonical: "/telegram",
+  }),
   /* Страница приложения из поиска не открывается: вне Telegram она
      показывает только предложение перейти на сайт. Пусть поисковик ведёт
      людей на витрину, а не сюда. */

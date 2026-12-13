@@ -57,8 +57,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     alternates: { canonical },
     openGraph: { type: "website", title: socialTitle, description, url: canonical, /* Фолбэк на общую картинку: объявление без фото разворачивалось
            в мессенджере голой ссылкой, и по такой переходят заметно реже. */
-        images: [{ url: images[0] ?? DEFAULT_SOCIAL_IMAGE, alt: socialTitle }] },
-    twitter: { card: "summary_large_image", title: socialTitle, description, images: [images[0] ?? DEFAULT_SOCIAL_IMAGE] },
+        images: [{ url: images[0] || DEFAULT_SOCIAL_IMAGE, alt: socialTitle }] },
+    twitter: { card: "summary_large_image", title: socialTitle, description, images: [images[0] || DEFAULT_SOCIAL_IMAGE] },
   }
 }
 

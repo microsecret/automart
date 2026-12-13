@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import Link from "next/link"
@@ -8,9 +9,12 @@ import HomeMarketBlock from "@/components/home/HomeMarketBlock"
 import { getCatalogFirstPage } from "@/lib/catalog-first-page"
 
 export const metadata: Metadata = {
+  ...buildSeoMetadata({
+    title: "Купить и продать авто в России, машины из-за рубежа — LeWheel",
+    description: "Сравните цены, пробег и фотографии автомобилей в своём городе. Найдите авто на зарубежных аукционах, проверьте историю по VIN или разместите объявление.",
+    canonical: "/",
+  }),
   title: { absolute: "Купить и продать авто в России, машины из-за рубежа — LeWheel" },
-  description: "Сравните цены, пробег и фотографии автомобилей в своём городе. Найдите авто на зарубежных аукционах, проверьте историю по VIN или разместите объявление.",
-  alternates: { canonical: "/" },
 }
 
 /* Главная обновляется раз в минуту.

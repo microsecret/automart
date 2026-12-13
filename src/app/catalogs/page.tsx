@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { brandLogoImage } from "@/lib/brand-logo-images"
@@ -9,9 +10,11 @@ import styles from "@/components/catalogs/catalogs.module.css"
 export const revalidate = 3600
 
 export const metadata: Metadata = {
-  title: "Каталоги запчастей по маркам автомобилей",
-  description: "Каталоги автозапчастей для европейских, японских, корейских, китайских, американских и российских автомобилей: марка, модель, узел — и предложения магазинов LeWheel.",
-  alternates: { canonical: "/catalogs" },
+  ...buildSeoMetadata({
+    title: "Каталоги запчастей по маркам автомобилей",
+    description: "Каталоги автозапчастей для европейских, японских, корейских, китайских, американских и российских автомобилей: марка, модель, узел — и предложения магазинов LeWheel.",
+    canonical: "/catalogs",
+  }),
 }
 
 const plural = (count: number, one: string, few: string, many: string) => {

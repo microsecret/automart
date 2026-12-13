@@ -43,8 +43,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     description,
     alternates: { canonical },
     robots: { index: true, follow: true },
-    openGraph: { type: "website", locale: "ru_RU", siteName: "LeWheel", title, description, url: canonical },
-    twitter: { card: "summary_large_image", title, description },
+    openGraph: { type: "website", locale: "ru_RU", siteName: "LeWheel", title, description, images: [{ url: "/share/auctions.jpg", alt: title }], url: canonical },
+    twitter: { card: "summary_large_image", title, description, images: ["/share/auctions.jpg"] },
   }
 }
 

@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 
 /* Обновление задаётся здесь, а не в самой странице.
@@ -15,9 +16,11 @@ export const revalidate = 60
 
 
 export const metadata: Metadata = {
-  title: "Поиск транспорта и запчастей",
-  description: "Поиск объявлений LeWheel по марке, модели, цене, году, городу и характеристикам.",
-  alternates: { canonical: "/search" },
+  ...buildSeoMetadata({
+    title: "Поиск транспорта и запчастей",
+    description: "Поиск объявлений LeWheel по марке, модели, цене, году, городу и характеристикам.",
+    canonical: "/search",
+  }),
   robots: { index: false, follow: true },
 }
 

@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { cache } from "react"
@@ -52,11 +53,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const data = await loadOffers(raw)
   const count = (data?.originals.length ?? 0) + (data?.analogs.length ?? 0)
   return {
-    title: `${data?.display || raw} — цены и аналоги`,
-    description: count
-      ? `Артикул ${data?.display}: ${count} ${offersWord(count)} магазинов, аналоги и применимость. Заказ на LeWheel.`
-      : `Артикул ${raw}: поиск предложений и аналогов на LeWheel.`,
-    alternates: { canonical: `/artikul/${encodeURIComponent(data?.display || raw)}` },
+    ...buildSeoMetadata({
+      title: `${data?.display || raw} — цены и аналоги`,
+      description: count
+        ? `Артикул ${data?.display}: ${count} ${offersWord(count)} магазинов, аналоги и применимость. Заказ на LeWheel.`
+        : `Артикул ${raw}: поиск предложений и аналогов на LeWheel.`,
+      canonical: `/artikul/${encodeURIComponent(data?.display || raw)}`,
+    }),
     /* Пустая страница номера — не ответ на запрос: не индексируем. */
     robots: count ? undefined : { index: false, follow: true },
   }

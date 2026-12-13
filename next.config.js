@@ -56,7 +56,10 @@ const telegramEmbedHeaders = securityHeaders
       : header
   ))
 
+// Keep Next's full crawler list and send link cards in the initial HTML head.
+const { HTML_LIMITED_BOT_UA_RE } = require("next/dist/shared/lib/router/utils/html-bots")
 const nextConfig = {
+  htmlLimitedBots: new RegExp(HTML_LIMITED_BOT_UA_RE.source + "|TelegramBot|Viber|MAXBot|vkbot|OdklBot|MailRu|Pinterest|Embedly|Snapchat|SignalBot|meta-externalagent", "i"),
   /* Папка сборки задаётся снаружи: деплой собирает в .next-build и
      подменяет ею .next только после удачной сборки (scripts/build-atomic.sh).
      Работающий сервер запускается без переменной и читает .next. */

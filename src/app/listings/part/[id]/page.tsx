@@ -3,7 +3,6 @@ import { notFound } from "next/navigation"
 import { getServerSession } from "next-auth"
 import { prisma } from "@/lib/prisma"
 import { formatAttributeValue, PRODUCT_GROUP_BY_KEY } from "@/lib/product-groups"
-import { DEFAULT_SOCIAL_IMAGE } from "@/lib/seo-metadata"
 import { authOptions } from "@/lib/auth"
 import { isListingModerator, LISTING_STATUS, publicListingWhere } from "@/lib/listing-lifecycle"
 import PartDetailClient from "./PartDetailClient"
@@ -37,8 +36,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title,
     description,
     alternates: { canonical },
-    openGraph: { type: "website", title, description, url: canonical, images: images.length ? [{ url: images[0], alt: title }] : undefined },
-    twitter: { card: "summary_large_image", title, description, images: [images[0] ?? DEFAULT_SOCIAL_IMAGE] },
+    openGraph: { type: "website", title, description, url: canonical, images: [{ url: images[0] || "/share/parts.jpg", alt: title }] },
+    twitter: { card: "summary_large_image", title, description, images: [images[0] || "/share/parts.jpg"] },
   }
 }
 
