@@ -4,6 +4,7 @@ import Link from "next/link"
 import ServiceArtwork from "@/components/ui/ServiceArtwork"
 
 const SERVICES = [
+  { href: "/services/advertising", title: "Реклама на сайте", description: "Продвижение объявлений, пакеты публикаций и реклама для бизнеса.", artwork: "messages", stage: "Выбрать услугу" },
   { href: "/services/valuation", title: "Оценка стоимости", description: "Ориентир по рынку перед покупкой или продажей.", artwork: "valuation", stage: "Сравнить рынок" },
   { href: "/services/history-check", title: "Проверка авто", description: "Отчёт по VIN или госномеру с графом источников.", artwork: "history-check", stage: "Проверить авто" },
   { href: "/services/smart-matching", title: "Умный подбор", description: "Подбор транспорта по бюджету и параметрам.", artwork: "matching", stage: "Подобрать авто" },

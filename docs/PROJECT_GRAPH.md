@@ -36,6 +36,7 @@ flowchart LR
   FollowUp --> Report["Findings by category with source and identifier"]
   Editor --> Driver["18:10 MSK lewheel-driver.timer → daily-editor --driver → driver-desk, suggestions + organic views → Qwen selection → News or practice"]
   Editor --> MarketStory["news/[id] MarketStory → news-market-layout → dated price table or original article"]
+  SEO --> Campaign["/services/advertising → Campaign → seller tariffs / support → campaign event log"]
   SEO --> Editor["scripts/daily-editor.mjs → private /api/news/editorial → market-guides + aggregate demand → local Qwen → News"]
   SEO --> Guides["/guides → buyer-guides.ts + market-guides.ts → public auction policy + market-sample.ts → sitemap (30 min)"]
   Guides --> Funnel["AppAnalytics → SignUpForm → register_search → TelegramContact → /admin/traffic"]

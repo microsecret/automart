@@ -20,6 +20,7 @@ import GaragePanel, { type GarageResponse } from "@/components/dashboard/GarageP
 import ScenicBanner from "@/components/ui/ScenicBanner"
 import SubscriptionsPanel from "@/components/dashboard/SubscriptionsPanel"
 import PublicationTariffs from "@/app/services/publication-access/publication-tariffs"
+import Campaign from "@/components/campaigns/Campaign"
 import PromotionPanel, { type PromotionOrder } from "@/components/dashboard/PromotionPanel"
 import { FORUM_SIGNATURE_MAX } from "@/lib/forum"
 import AvatarUpload from "@/components/dashboard/AvatarUpload"
@@ -635,6 +636,7 @@ function DashboardContent() {
         {/* Приглашение друзей — внизу и только на вкладке объявлений.
             Первым блоком кабинета оно стояло над всем остальным на каждой
             вкладке, включая профиль и оплаты, и отодвигало рабочие разделы. */}
+        {tab === "listings" && hasAnyListings && <Campaign offer="package" placement="dashboard" />}
         {tab === "listings" && <ShareInviteCard />}
 
         {tab === "profile" && (

@@ -4,6 +4,8 @@ import { Suspense } from "react"
 import Link from "next/link"
 import MarketLinks from "@/components/seo/MarketLinks"
 import HomeCatalog from "@/components/catalog/HomeCatalog"
+import Campaign from "@/components/campaigns/Campaign"
+import campaignStyles from "@/components/campaigns/campaign.module.css"
 import ForumHighlights from "@/components/forum/ForumHighlights"
 import HomeMarketBlock from "@/components/home/HomeMarketBlock"
 import { getCatalogFirstPage } from "@/lib/catalog-first-page"
@@ -49,6 +51,7 @@ export default async function RootPage() {
       <HomeCatalog cityLinks={<Suspense fallback={null}><MarketLinks /></Suspense>} initialListings={initialListings ?? undefined} />
       {/* Запчасти и автотовары — вход в новые разделы с главной: раньше
           каталоги по маркам и магазины были видны только из меню. */}
+      <div className={campaignStyles.slot}><Campaign offer="promotion" placement="home" /></div>
       <Suspense fallback={null}><MarketLinks imports /></Suspense>
       <Suspense fallback={null}>
         <HomeMarketBlock />

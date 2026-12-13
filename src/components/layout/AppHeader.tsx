@@ -60,6 +60,7 @@ const PLATFORM_ICONS = {
 } satisfies Record<(typeof PLATFORM_NAVIGATION)[number]["id"], React.ReactNode>
 
 const SERVICE_ICONS = {
+  advertising: <IconChartBar size={15} />,
   "fuel-map": <IconGasStation size={15} />,
   "history-check": <IconFileSearch size={15} />,
   valuation: <IconChartBar size={15} />,

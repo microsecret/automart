@@ -53,6 +53,7 @@ const TRANSPORT_ICONS = {
 } satisfies Record<(typeof TRANSPORT_NAVIGATION)[number]["id"], React.ReactNode>
 
 const SERVICE_ICONS = {
+  advertising: <NavigationArtwork kind="messages" />,
   "fuel-map": <NavigationArtwork kind="fuel" />,
   "history-check": <NavigationArtwork kind="history" />,
   valuation: <NavigationArtwork kind="valuation" />,
@@ -62,6 +63,7 @@ const SERVICE_ICONS = {
 } satisfies Record<(typeof SERVICE_NAVIGATION)[number]["id"], React.ReactNode>
 
 const SERVICE_COLORS = {
+  advertising: "teal",
   "fuel-map": "orange",
   "history-check": "cyan",
   valuation: "indigo",

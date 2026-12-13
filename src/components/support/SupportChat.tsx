@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
+import { campaignEvent } from "@/lib/campaign-event"
 import { useSession } from "next-auth/react"
 import useSWR from "swr"
 import {
@@ -104,7 +105,13 @@ export default function SupportChat() {
   }, [open, chat.data?.messages.length])
 
   useEffect(() => {
-    const openSupport = () => setOpen(true)
+    const openSupport = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === "advertising") {
+        event.preventDefault()
+        setText(current => current || "Здравствуйте! Хочу обсудить рекламу на LeWheel. ")
+      }
+      setOpen(true)
+    }
     window.addEventListener("lewheel:open-support", openSupport)
     return () => window.removeEventListener("lewheel:open-support", openSupport)
   }, [])
@@ -133,6 +140,7 @@ export default function SupportChat() {
     if (!content || sending) return
     if (message === text) setText("")
     const sent = await post({ action: "MESSAGE", message: content })
+    if (sent && content.startsWith("Здравствуйте! Хочу обсудить рекламу на LeWheel.")) campaignEvent("advertiser", "services", "message")
     if (!sent && message === text) setText(content)
   }
 

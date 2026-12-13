@@ -91,6 +91,7 @@ export const AUCTION_COUNTRY_NAVIGATION = [
 ] as const satisfies readonly NavigationItem[]
 
 export const SERVICE_NAVIGATION = [
+  { id: "advertising", label: "Реклама на сайте", href: "/services/advertising" },
   { id: "fuel-map", label: "Карта АЗС", href: "/services/fuel-map" },
   { id: "history-check", label: "Проверка авто", href: "/services/history-check" },
   { id: "valuation", label: "Оценка стоимости", href: "/services/valuation" },
