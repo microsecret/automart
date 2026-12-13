@@ -7,7 +7,7 @@ StartLimitBurst=3
 [Service]
 Type=oneshot
 WorkingDirectory=/root/AutoMart
-ExecStart=/usr/bin/flock -n /run/lewheel-editor/issue.lock /usr/bin/node --env-file=.env scripts/daily-editor.mjs --publish
+ExecStart=/usr/bin/flock -n /root/AutoMart/scripts /usr/bin/node --env-file=.env scripts/daily-editor.mjs --publish
 Nice=15
 CPUQuota=105%
 MemoryMax=1200M
@@ -18,5 +18,4 @@ RestartSec=30min
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-RuntimeDirectory=lewheel-editor
 ReadWritePaths=/root/AutoMart/prisma

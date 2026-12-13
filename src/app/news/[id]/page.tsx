@@ -39,6 +39,7 @@ async function getNewsArticle(id: string) {
       slug: true,
       title: true,
       content: true,
+      sourceKey: true,
       excerpt: true,
       imageUrl: true,
       sourceChannel: true,
@@ -101,7 +102,11 @@ export default async function NewsDetailPage({ params }: PageProps) {
   const canonical = absoluteUrl(newsHref(news))
   const newsKeywords = readNewsContentMetadata(news.tags).tags
   const guideSlug = !news.sourceChannel && news.sourceUrl?.match(/^https:\/\/lewheel\.ru\/guides\/(ceny-[a-z0-9-]+)$/)?.[1]
+  const advice = !news.sourceChannel && news.slug?.startsWith("sovet-") &&
+    news.sourceKey?.startsWith("lewheel-editor:") && news.sourceUrl &&
+    /^https:\/\/www\.(?:theaa\.com|nhtsa\.gov)\//.test(news.sourceUrl) ? news.sourceUrl : undefined
   const initialArticle: NewsArticle = {
+    advice,
     guideAvailable: !!guideSlug && (await marketGuides().catch(() => [])).some(g => g.slug === guideSlug),
     id: news.id,
     title: news.title,
@@ -120,7 +125,7 @@ export default async function NewsDetailPage({ params }: PageProps) {
   }
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": !news.sourceChannel && news.sourceUrl?.startsWith("https://lewheel.ru/guides/ceny-") ? "Article" : "NewsArticle",
+    "@type": advice || guideSlug ? "Article" : "NewsArticle",
     headline: news.title,
     description: news.seoDescription || makeSeoDescription(news.excerpt || news.title),
     datePublished: news.publishedAt.toISOString(),

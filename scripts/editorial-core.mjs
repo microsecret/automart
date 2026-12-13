@@ -28,7 +28,7 @@ export function rank(t, trends = [], hints = [], frequency = 0) {
   const name = t.car.toLowerCase()
   const trend = trends.some(s => s.toLowerCase().includes(name))
   const intent = hints.filter(s => typeof s === "string" && s.toLowerCase().includes(name) && /цен[аы]|купить|стоимость|сколько стоит|пробег/i.test(s)).length
-  const score = 15*Number(trend) + Math.log1p(t.visits)*2 + Math.log1p(t.newsViews)
+  const score = 15*Number(trend) + Math.log1p(t.organic ?? 0)*2 + Math.log1p(t.visits)*2 + Math.log1p(t.newsViews)
     + Math.log1p(t.count)/2 + Math.min(4,intent)*2 + Math.log1p(frequency)
   return { score, trend, intent, frequency }
 }

@@ -5,6 +5,8 @@ import { promisify } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
 import { issueDay, validTopic, fingerprint, rank, plan } from "./editorial-core.mjs"
 
+import { desk, candidates, chief, scoreTip } from "./driver-desk.mjs"
+
 const prisma = new PrismaClient()
 const publish = process.argv.includes("--publish")
 const day = issueDay()
@@ -32,12 +34,11 @@ async function external(url, options = {}) {
   return text
 }
 
-async function signalFor(t, trends) {
-  const phrase = t.car + " цена"
-  let hints = [], frequency = 0
+async function signals(query, phrase) {
+  let hints = [], frequency = null
   try {
-    const data = JSON.parse(await external("https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&gl=ru&q=" + encodeURIComponent(t.car)))
-    if (Array.isArray(data[1])) hints = data[1]
+    const data = JSON.parse(await external("https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&gl=ru&q=" + encodeURIComponent(query)))
+    if (Array.isArray(data[1])) hints = data[1].filter(s=>typeof s==="string").slice(0,10)
   } catch { console.warn("Autocomplete unavailable") }
   if (process.env.YANDEX_WORDSTAT_TOKEN) {
     try {
@@ -46,10 +47,15 @@ async function signalFor(t, trends) {
         headers: { Authorization: "Bearer " + process.env.YANDEX_WORDSTAT_TOKEN, "Content-Type": "application/json;charset=utf-8" },
       }))
       const count = data.topRequests.find(q => q.phrase.toLowerCase() === phrase.toLowerCase())?.count
-      if (Number.isSafeInteger(count) && count > 0) frequency = count
+      if (Number.isSafeInteger(count) && count >= 0) frequency = count
     } catch { console.warn("Wordstat unavailable") }
   }
-  return { ...t, demand: rank(t, trends, hints, frequency) }
+  return { hints, frequency }
+}
+
+async function signalFor(t, trends) {
+  const { hints, frequency } = await signals(t.car,t.car+" цена")
+  return { ...t, demand: rank(t, trends, hints, frequency ?? 0) }
 }
 
 async function generate(p) {
@@ -72,10 +78,13 @@ async function issue(kind) {
   }
   const previous = await prisma.news.findMany({
     where: { sourceKey: { startsWith: "lewheel-editor:" } },
-    select: { sourceUrl: true, tags: true, publishedAt: true }, orderBy: {publishedAt:"desc"}, take: 500,
+    select: { sourceKey:true, sourceUrl: true, tags: true, publishedAt: true }, orderBy: {publishedAt:"desc"}, take: 500,
   })
   const covered = new Set(previous.map(row => row.sourceUrl))
-  const cooling = new Set(previous.filter(row => row.publishedAt.getTime() > Date.now()-35*86400000).map(row => row.sourceUrl))
+  const cooling = new Set(previous.filter(row => {
+    const days = row.sourceKey.endsWith(":"+kind) ? 35 : 14
+    return row.publishedAt.getTime() > Date.now()-days*86400000
+  }).map(row => row.sourceUrl))
   const source = slug => "https://lewheel.ru/guides/" + slug
   let trends = []
   try {
@@ -122,12 +131,54 @@ async function issue(kind) {
   throw Error("No eligible fresh sample. Nothing published.")
 }
 
-try {
-  if (!publish && process.argv.includes("--practice")) await issue("practice")
-  else {
-    await issue("review")
-    if (weekly && publish) await issue("practice")
+async function driver() {
+  // The evening slot is shared with practical market comparisons.
+  const sourceKey = "lewheel-editor:" + day + ":practice"
+  if (await prisma.news.findUnique({where:{sourceKey}, select:{id:true}})) return
+  const history = await prisma.news.findMany({
+    where:{slug:{in:desk.map(t => "sovet-" + t.id)}}, select:{slug:true,publishedAt:true},
+  })
+  const remaining = candidates(new Set(history.map(r=>r.slug)), day)
+  const recent = history.some(r=> r.publishedAt.getTime() > Date.now()-36*3600000)
+  if (!remaining.length || (weekly && recent)) return issue("practice")
+
+  const since = new Date(Date.now()-30*86400000)
+  const traffic = history.length ? await prisma.visitEvent.groupBy({
+    by:["path"], where:{trafficSource:"ORGANIC_SEARCH", createdAt:{gte:since},
+      path:{in:history.map(r=>"/news/"+r.slug)}}, _count:{_all:true},
+  }) : []
+  const shortlist = []
+  for (const t of remaining.slice(0,12)) {
+    const related = desk.filter(other=>other.tag===t.tag).map(other=>"/news/sovet-"+other.id)
+    const visits = traffic.reduce((n,row)=>n+(related.includes(row.path)?row._count._all:0),0)
+    const {hints,frequency} = await signals(t.query,t.query)
+    shortlist.push({...t,demand:scoreTip(t,hints,frequency,visits)})
+    await delay(process.env.YANDEX_WORDSTAT_TOKEN ? 1100 : 300)
   }
+  shortlist.sort((a,b)=>b.demand.score-a.demand.score)
+  console.log("Driver demand",shortlist.map(t=>[t.id,t.demand.intent,t.demand.frequency,t.demand.visits]))
+  const {topic, ...draft} = await generate(chief(shortlist))
+  const slug = "sovet-"+topic.id
+  if (!publish) return console.log(slug,draft.title,draft.content)
+  if (issueDay() !== day) throw Error("Day changed during selection")
+  const data = {
+    ...draft, slug, sourceKey, sourceUrl:topic.url, publishedAt:new Date(),
+    seoTitle:draft.title, seoDescription:draft.excerpt, imageUrl:"/share/garage.jpg",
+    tags:JSON.stringify({tags:["LeWheel","советы",topic.tag],telegramActions:[],
+      editorial:{kind:"driver", query:topic.query, demand:topic.demand, model:"Qwen3-0.6B-Q8_0"}}),
+  }
+  try { await prisma.news.create({data}) }
+  catch(e) {
+    if (e.code === "P2002" && await prisma.news.findUnique({where:{sourceKey}})) return
+    throw e
+  }
+  console.log("Published https://lewheel.ru/news/"+slug)
+}
+
+try {
+  if (process.argv.includes("--driver")) await driver()
+  else if (!publish && process.argv.includes("--practice")) await issue("practice")
+  else await issue("review")
 } catch(e) {
   console.error("Editorial job stopped", e.code || e.message.slice(0,140))
   process.exitCode=1

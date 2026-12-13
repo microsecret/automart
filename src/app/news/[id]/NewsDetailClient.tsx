@@ -26,6 +26,7 @@ export type NewsComment = {
 }
 
 export type NewsArticle = {
+  advice?: string
   guideAvailable?: boolean
   id: string
   title: string
@@ -190,6 +191,7 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
   if (isLoading && !article) return <Center py={60}><Loader color="indigo" /></Center>
   if (articleError) return <Box p={{ base: "sm", md: "xl" }} maw={840} mx="auto"><AsyncErrorState title="Не удалось открыть новость" description="Материал временно недоступен. Повторите попытку." onRetry={() => void mutate()} backHref="/news" /></Box>
   if (!article) return <Center py={60}><Text c="var(--market-muted)">Новость не найдена</Text></Center>
+  const advice = initialArticle.advice
   const story = guide ? marketLayout(article.content || "") : null
   const metadata = readNewsContentMetadata(article.tags)
   const tags = extractNewsHashtags(article.content, metadata.tags)
@@ -205,9 +207,10 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
         </Breadcrumbs>
 
         <Stack gap="xs">
+          {advice && <Badge w="fit-content" variant="light" color="teal">В помощь водителю · выбор ИИ</Badge>}
           {guide && <Badge w="fit-content" variant="light" color="teal">Аналитика LeWheel · с помощью ИИ</Badge>}
           {article.sourceChannel && <Badge w="fit-content" size="sm" variant="light" color="indigo">Редакция @{article.sourceChannel}</Badge>}
-          <Text component="h1" className={story ? marketStyles.headline : undefined} ff="var(--font-display),sans-serif" c="var(--market-ink)">
+          <Text component="h1" className={story || advice ? marketStyles.headline : undefined} ff="var(--font-display),sans-serif" c="var(--market-ink)">
             {article.title}
           </Text>
           <Group gap="md">
@@ -217,9 +220,25 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
           </Group>
         </Stack>
 
-        <Box className={story ? marketStyles.frame : `${styles.body} news-article__body`}>
-          {!story && article.imageUrl && <Image src={article.imageUrl} alt={article.title} className="news-article__image" mb="lg" fit="cover" fallbackSrc="/images/home/hero-marketplace.png" />}
-          {story && guide
+        <Box className={story || advice ? marketStyles.frame : `${styles.body} news-article__body`}>
+          {!story && !advice && article.imageUrl && <Image src={article.imageUrl} alt={article.title} className="news-article__image" mb="lg" fit="cover" fallbackSrc="/images/home/hero-marketplace.png" />}
+          {advice ? <article className={marketStyles.story}>
+            <header className={marketStyles.summary} data-practice="true" style={{backgroundImage:"linear-gradient(95deg,#042e35,#053b42cd),url(/share/garage.jpg)"}}>
+              <span>Коротко</span>
+              <p>{article.content.split("\n\n")[0]}</p>
+            </header>
+            {article.content.split("\n\n").slice(1).map((part,i) =>
+              /^\*\*[^*]+\*\*$/.test(part)
+                ? <h2 key={i}>{part.slice(2,-2)}</h2> : <p key={i}>{part}</p>)}
+            <div className={marketStyles.tip}>
+              <Anchor href={advice} target="_blank" rel="noopener noreferrer">Источник рекомендаций · {new URL(advice).hostname.slice(4)}</Anchor>
+              <p>Для своей модели сверяйтесь с руководством производителя.</p>
+            </div>
+            <div className={marketStyles.actions}>
+              <Link href="/guides">Гиды LeWheel</Link>
+              <Link href="/news">Все материалы</Link>
+            </div>
+          </article> : story && guide
             ? <MarketStory story={story} guide={initialArticle.guideAvailable ? guide : "/guides#models"} />
             : <NewsBody content={article.content || ""} title={article.title} />}
           {!story && guide && (
