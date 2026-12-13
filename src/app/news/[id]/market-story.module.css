@@ -1,0 +1,80 @@
+.headline.headline { font-size: clamp(25px, 3vw, 36px); line-height: 1.14; letter-spacing: -.025em; font-weight: 750; text-wrap: balance; }
+.story {
+  color: var(--market-ink);
+  font-size: 16px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.story p { margin: 12px 0 0; text-wrap: pretty; }
+.story h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 30px 0 12px;
+  font: 750 22px/1.25 var(--font-display), sans-serif;
+  text-wrap: balance;
+  letter-spacing: -.02em;
+}
+.story h2 small { color: var(--market-accent-text); font-size: 16px; }
+.summary {
+  padding: clamp(20px, 5cqi, 32px);
+  border-radius: var(--radius-md);
+  background: linear-gradient(95deg, #042e35 3%, #053b42eb 45%, #09293245), url(/share/auctions.jpg) center 43% / cover;
+  background-color: var(--lw-scene-surface);
+  color: var(--lw-scene-ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.summary[data-practice=true] {
+  background-image: linear-gradient(95deg, #042e35 3%, #053b42eb 58%, #092932bb), url(/share/valuation.jpg);
+}
+.summary > span { font-weight: 650; color: var(--lw-scene-link); }
+.summary strong {
+  display: block;
+  margin: 6px 0;
+  font: 750 clamp(28px, 7.6cqi, 46px)/1.1 var(--font-display),sans-serif;
+  letter-spacing: -.025em;
+}
+.summary p { font-size: 19px; line-height: 1.5; font-weight: 550; max-width: 48ch; }
+.scale { max-width: 355px; margin-top: 22px; font-size: 13px; }
+.track { position: relative; height: 4px; margin: 10px 5px; border-radius: 3px; background: #99d5d2; }
+.track i { position: absolute; top: 50%; transform: translate(-50%,-50%); width: 13px; height: 13px; border-radius: 50%; background: var(--lw-copper); box-shadow: 0 0 0 2px #06353d; }
+.ends { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.terms { display: flex; gap: 9px; margin-top: 16px; }
+.terms svg, .tip svg { color: var(--market-accent-text); flex: none; margin-top: 2px; }
+.terms, .story .caption, .method p { font-size: 14px; line-height: 1.55; color: var(--market-muted); }
+.tableWrap { overflow-x: auto; }
+.story table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; }
+.story caption { text-align: left; font-size: 14px; padding-bottom: 10px; color: var(--market-muted); }
+.story td, .story th { padding: 12px 10px; border-bottom: 1px solid var(--market-line); }
+.story tr > :first-child { text-align: left; }
+.story thead { background: var(--market-surface-subtle); font-size: 13px; }
+.story thead th { padding-block: 8px; font-weight: 600; }
+.price, .link, .actions a { font-weight: 700; color: var(--market-accent-text); }
+.link { display: inline-flex; align-items: center; gap: 4px; margin-top: 12px; }
+.story a:hover { text-decoration: underline; }
+.tip { margin-top: 26px; padding: 18px 22px; background: var(--market-accent-soft); border-left: 3px solid var(--lw-enamel); border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+.tip h2 { margin: 0; font-size: 19px; align-items: center; }
+.tip p { margin-top: 8px; }
+.method { margin-top: 20px; border-block: 1px solid var(--market-line); padding-block: 14px; }
+.method summary { font-weight: 650; cursor: pointer; }
+.actions { display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; margin-top: 14px; font-size: 15px; }
+@container (max-width: 480px) {
+  .story h2 { font-size: 19px; }
+  .story td, .story th { font-size: 14px; padding-inline: 4px; }
+  .story thead th { font-size: 12px; }
+  .tip { padding: 15px; }
+  .summary { background-image: linear-gradient(95deg,#042e35f7,#053b42bb), url(/share/auctions.jpg); }
+  .summary p { font-size: 16px; }
+  .scale { font-size: 12px; }
+}
+@container (max-width: 320px) {
+  .story td, .story th { padding-inline: 2px; font-size: 12px; }
+  .summary { padding: 14px; }
+}
+.frame { width: 100%; padding: 0; background: none; box-shadow: none; }
+@media (min-width: 620px) {
+  .frame { padding: 24px 28px; background: var(--market-surface); border-radius: var(--radius-lg); box-shadow: var(--hairline); }
+}

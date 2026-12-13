@@ -34,6 +34,7 @@ flowchart LR
   History --> RegistrationSnapshots["Published registration snapshots from ATC, NIS and Center Realizatsii"]
   History --> FollowUp["Initial identifier → one evidenced VIN → up to two separately dated plates"]
   FollowUp --> Report["Findings by category with source and identifier"]
+  Editor --> MarketStory["news/[id] MarketStory → news-market-layout → dated price table or original article"]
   SEO --> Editor["scripts/daily-editor.mjs → private /api/news/editorial → market-guides + aggregate demand → local Qwen → News"]
   SEO --> Guides["/guides → buyer-guides.ts + market-guides.ts → public auction policy + market-sample.ts → sitemap (30 min)"]
   Guides --> Funnel["AppAnalytics → SignUpForm → register_search → TelegramContact → /admin/traffic"]

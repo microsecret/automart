@@ -1,3 +1,4 @@
+import { marketLayout } from "../src/lib/news-market-layout.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { plan, issueDay, fingerprint, validTopic, rank } from "../scripts/editorial-core.mjs"
@@ -45,4 +46,27 @@ test("search signals only affect priority, never the text",()=>{
   assert.equal(ranked.intent,1)
   assert.ok(ranked.score>organic.score)
   assert.equal(rank(sample,[],["hyundai casper отзывы"]).score,organic.score)
+})
+
+test("market story preserves both published formats and falls back on incomplete rows", () => {
+  for (const kind of ["review", "practice"]) {
+    const draft = plan({...sample, years:[sample.years[0], {...sample.years[1], mileage:null, mileageCount:2}]}, kind)
+    for (const index of [0,1]) {
+      const {content} = draft.render(draft.choices.map(g => g[index] ?? g[0]).join("\n"), "2026-12-13")
+      const story = marketLayout(content)
+      assert.ok(story)
+      assert.equal(story.practice, kind === "practice")
+      assert.equal(story.date, "13.12.2026")
+      assert.ok(story.terms.includes("без доставки"))
+      assert.equal(story.rows.find(r => r.year === "2023").mileage, null)
+      assert.equal(story.rows.find(r => r.year === "2024").marks, 10)
+      if (!story.practice) {
+        assert.equal(story.sample, 30)
+        assert.equal(story.price, 980000)
+        assert.equal(story.width, 200000)
+      }
+      assert.equal(marketLayout(content.replace("Лотов", "Другое")), null)
+      assert.equal(marketLayout(content + "\n\nДополнение"), null)
+    }
+  }
 })
