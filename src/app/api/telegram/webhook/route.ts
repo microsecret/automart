@@ -25,6 +25,7 @@ import { touchTelegramContact } from "@/lib/telegram-contacts"
 import { setWeeklyDigestOptOut } from "@/lib/telegram-weekly-digest"
 import { WEEKLY_DIGEST_OFF_CALLBACK } from "@/lib/telegram-weekly-digest-message"
 import { absoluteUrl } from "@/lib/site-url"
+import { chatCity } from "@/lib/publication-plans"
 import { forwardNoticeText, isChannelForward } from "@/lib/telegram-forward-guard"
 import { rememberUserChat } from "@/lib/listing-chat-autopost"
 import { moderateTelegramBotUpdate } from "@/lib/telegram-bot-admission"
@@ -840,6 +841,26 @@ export async function POST(request: NextRequest) {
       chat_id: message.chat.id,
       text: "Если возник вопрос об оплате, напишите в поддержку LeWheel. Укажите дату, тариф и номер заказа. https://lewheel.ru/help/support",
     })
+    return NextResponse.json({ ok: true })
+  }
+  // Handle every album member, including anonymous senders, before quota or registration.
+  if (message && chatCity(String(message.chat.id)) && isChannelForward(message)) {
+    const chatId = String(message.chat.id)
+    try {
+      await telegramApi("deleteMessage", { chat_id: chatId, message_id: message.message_id })
+    } catch (error) {
+      // A redelivery may refer to a post already removed. Never stall the shared polling queue.
+      if (!/message to delete not found/i.test(String(error))) {
+        console.error("City channel forward deletion failed", chatId, message.message_id)
+      }
+      return NextResponse.json({ ok: true })
+    }
+    if (message.from && !message.from.is_bot && canSendModerationNotice(chatId, String(message.from.id))) {
+      void sendBrandedMessage(chatId, forwardNoticeText(telegramUserMention(message.from), true),
+        registrationKeyboard(message.chat.username), true)
+        .then(sent => scheduleTemporarySystemMessage(chatId, sent))
+        .catch(() => console.error("City forward notice failed", chatId))
+    }
     return NextResponse.json({ ok: true })
   }
   if (message?.from && !message.is_automatic_forward && hasModeratableContent(message)) {

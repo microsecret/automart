@@ -58,7 +58,12 @@ export function isChannelForward(message: ForwardCheckInput): boolean {
  * правила, а не нарушал нарочно. Поэтому сразу говорим, что делать
  * вместо пересылки, — иначе он просто уйдёт из чата.
  */
-export function forwardNoticeText(userMention: string): string {
+export function forwardNoticeText(userMention: string, city = false): string {
+  if (city) return [
+    `📌 <b>${userMention}, репосты из каналов запрещены.</b>`,
+    "Разместите своё объявление с фото, описанием и ценой.",
+    "Публикация из пакета не списана. Уведомление исчезнет через 5 минут.",
+  ].join("\n")
   return [
     `📌 <b>${userMention}, пересылку из каналов мы убираем</b>`,
     "",

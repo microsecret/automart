@@ -52,3 +52,15 @@ test("предупреждение исчезает само", () => {
   // Иначе служебные сообщения копятся в чате и мешают читать объявления.
   assert.match(forwardNoticeText("Иван"), /исчезнет/)
 })
+
+test("городской запрет применяется до списания и независимо от роли", async () => {
+  const { readFileSync } = await import("node:fs")
+  const source = readFileSync(new URL("../src/app/api/telegram/webhook/route.ts", import.meta.url), "utf8")
+  const start = source.indexOf("if (message && chatCity(String(message.chat.id)) && isChannelForward(message))")
+  const quota = source.indexOf("await moderateCityPublication(")
+  assert.ok(start > 0 && quota > start)
+  assert.match(source.slice(start, quota), /await telegramApi\("deleteMessage"/)
+  assert.match(forwardNoticeText("Иван", true), /не списана/)
+  assert.equal(isChannelForward({ forward_origin: { type: "chat", sender_chat: { type: "channel" } } }), true)
+  assert.equal(isChannelForward({ sender_chat: { type: "supergroup" } }), false)
+})
