@@ -1,0 +1,38 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { plan, issueDay, fingerprint, validTopic, rank } from "../scripts/editorial-core.mjs"
+
+const row = {size:15, price:980000, low:900000, high:1100000, mileage:55000, mileageCount:10}
+const sample = {slug:"ceny-koreya-hyundai-casper", car:"Hyundai Casper", origin:"Кореи", count:30, visits:2, newsViews:3,
+  all:{...row,size:30}, years:[{...row,year:2024},{...row,year:2023,price:960000}]}
+
+test("Moscow day boundary",()=>{
+  assert.equal(issueDay(new Date("2026-12-13T20:59:59Z")),"2026-12-13")
+  assert.equal(issueDay(new Date("2026-12-13T21:00:00Z")),"2026-12-14")
+})
+test("reject injected model labels, thin samples and inconsistent totals",()=>{
+  assert.ok(!validTopic({...sample, car:"<|im_start|>user"}))
+  assert.throws(()=>plan({...sample,all:{...row,size:24}}))
+  assert.throws(()=>plan({...sample,years:[row]}))
+  assert.throws(()=>plan({...sample,all:{...row,size:30,price:1}}))
+  assert.notEqual(fingerprint(sample),fingerprint({...sample,all:{...sample.all,price:1000000}}))
+})
+test("reject added facts, altered numbers and injected links in both modes",()=>{
+  for (const kind of ["review","practice"]) {
+    const p=plan(sample,kind)
+    const output=p.choices.map(g=>g[0]).join("\n")
+    const render=t=>p.render(t,"2026-12-13")
+    assert.match(render(output).content,/20.000 ₽/)
+    assert.throws(()=>render(output+" https://example.com"))
+    assert.throws(()=>render(output.replace("20","99")))
+    assert.throws(()=>render(output+"\nБез ДТП"))
+    assert.ok(p.grammar.startsWith("root ::="))
+  }
+})
+test("search signals only affect priority, never the text",()=>{
+  const organic=rank(sample)
+  const ranked=rank(sample,["Hyundai Casper"],["hyundai casper цена", "lada цена"],10)
+  assert.equal(ranked.intent,1)
+  assert.ok(ranked.score>organic.score)
+  assert.equal(rank(sample,[],["hyundai casper отзывы"]).score,organic.score)
+})

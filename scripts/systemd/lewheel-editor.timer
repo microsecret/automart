@@ -1,0 +1,10 @@
+[Unit]
+Description=LeWheel daily market column at 09:10 Moscow time
+
+[Timer]
+OnCalendar=*-*-* 09:10:00 Europe/Moscow
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=LeWheel Russian market editorial
+After=network-online.target automart.service
+StartLimitIntervalSec=4h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/AutoMart
+ExecStart=/usr/bin/flock -n /run/lewheel-editor/issue.lock /usr/bin/node --env-file=.env scripts/daily-editor.mjs --publish
+Nice=15
+CPUQuota=105%
+MemoryMax=1200M
+OOMScoreAdjust=700
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=30min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+RuntimeDirectory=lewheel-editor
+ReadWritePaths=/root/AutoMart/prisma
