@@ -22,6 +22,7 @@ function stamp() {
 
 async function main() {
   const last = await prisma.news.findFirst({
+    where: { sourceChannel: { not: null } },
     orderBy: { createdAt: "desc" },
     select: { createdAt: true },
   })
@@ -32,7 +33,7 @@ async function main() {
      поступления: «нет новостей» при 40 статьях за сутки и при нуле —
      разные истории. */
   const dayAgo = new Date(Date.now() - 86_400_000)
-  const perDay = await prisma.news.count({ where: { createdAt: { gte: dayAgo } } })
+  const perDay = await prisma.news.count({ where: { sourceChannel: { not: null }, createdAt: { gte: dayAgo } } })
 
   const prefix = isFeedBroken(check) ? "ТРЕВОГА" : check.state === "quiet" ? "тихо" : "ок"
   console.log(`[${stamp()}] ${prefix}: ${check.message} За сутки: ${perDay}.`)

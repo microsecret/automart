@@ -55,7 +55,7 @@ function coverTone(title: string): number {
 }
 
 function NewsCard({ article, featured }: { article: NewsArticle; featured: boolean }) {
-  const source = article.sourceChannel ? `@${article.sourceChannel}` : "Новости рынка"
+  const source = article.sourceChannel ? `@${article.sourceChannel}` : article.tags.includes("LeWheel") ? "Аналитика LeWheel · ИИ" : "Новости рынка"
   // Картинки ведут на сайты источников, и часть из них закрыта от чужих
   // страниц: карточка оставалась с белым прямоугольником вместо обложки.
   // При ошибке загрузки показываем ту же оформленную заглушку.

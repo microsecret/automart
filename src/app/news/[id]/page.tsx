@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
+import { marketGuides } from "@/lib/market-guides"
 import { prisma } from "@/lib/prisma"
 import { makeSeoDescription, newsHref } from "@/lib/news"
 import { absoluteUrl } from "@/lib/site-url"
@@ -99,7 +100,9 @@ export default async function NewsDetailPage({ params }: PageProps) {
 
   const canonical = absoluteUrl(newsHref(news))
   const newsKeywords = readNewsContentMetadata(news.tags).tags
+  const guideSlug = !news.sourceChannel && news.sourceUrl?.match(/^https:\/\/lewheel\.ru\/guides\/(ceny-[a-z0-9-]+)$/)?.[1]
   const initialArticle: NewsArticle = {
+    guideAvailable: !!guideSlug && (await marketGuides().catch(() => [])).some(g => g.slug === guideSlug),
     id: news.id,
     title: news.title,
     content: news.content,
@@ -117,13 +120,13 @@ export default async function NewsDetailPage({ params }: PageProps) {
   }
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "NewsArticle",
+    "@type": !news.sourceChannel && news.sourceUrl?.startsWith("https://lewheel.ru/guides/ceny-") ? "Article" : "NewsArticle",
     headline: news.title,
     description: news.seoDescription || makeSeoDescription(news.excerpt || news.title),
     datePublished: news.publishedAt.toISOString(),
     dateModified: news.updatedAt.toISOString(),
     mainEntityOfPage: { "@type": "WebPage", "@id": canonical },
-    image: news.imageUrl ? [news.imageUrl] : undefined,
+    image: news.imageUrl ? [news.imageUrl.startsWith("/") ? absoluteUrl(news.imageUrl) : news.imageUrl] : undefined,
     author: news.author ? { "@type": "Person", name: news.author } : { "@type": "Organization", name: "LeWheel" },
     publisher: { "@type": "Organization", name: "LeWheel", url: absoluteUrl() },
     isBasedOn: news.sourceUrl || news.telegramUrl || undefined,

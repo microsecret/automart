@@ -23,6 +23,7 @@ export type NewsComment = {
 }
 
 export type NewsArticle = {
+  guideAvailable?: boolean
   id: string
   title: string
   content: string
@@ -159,6 +160,7 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
     dedupingInterval: 60_000,
   })
   const article = liveArticle || initialArticle
+  const guide = !initialArticle.sourceChannel && initialArticle.sourceUrl?.match(/^https:\/\/lewheel\.ru(\/guides\/ceny-[a-z0-9-]+)$/)?.[1]
   const { data: relatedData } = useSWR<RelatedNewsResponse>("/api/news?limit=4", fetchJson, { revalidateOnFocus: false })
   const relatedNews = (relatedData?.news || []).filter((news) => news.id !== article?.id).slice(0, 3)
 
@@ -199,6 +201,7 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
         </Breadcrumbs>
 
         <Stack gap="xs">
+          {guide && <Badge w="fit-content" variant="light" color="teal">Аналитика LeWheel · с помощью ИИ</Badge>}
           {article.sourceChannel && <Badge w="fit-content" size="sm" variant="light" color="indigo">Редакция @{article.sourceChannel}</Badge>}
           <Text component="h1" ff="var(--font-display),sans-serif" c="var(--market-ink)">
             {article.title}
@@ -213,6 +216,17 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
         <Box className={`${styles.body} news-article__body`}>
           {article.imageUrl && <Image src={article.imageUrl} alt={article.title} className="news-article__image" mb="lg" fit="cover" fallbackSrc="/images/home/hero-marketplace.png" />}
           <NewsBody content={article.content || ""} title={article.title} />
+          {guide && (
+            <Card withBorder mt="lg" radius="md">
+              <Text fw={700}>Откуда взяты цифры</Text>
+              <Text size="sm" mt="xs">Мы рассчитали показатели по открытым лотам LeWheel на дату материала. Модель помогла составить текст. Состав каталога меняется.</Text>
+              <Group mt="sm">
+                <Anchor component={Link} href={initialArticle.guideAvailable ? guide : "/guides#models"}>Цены и лоты по годам</Anchor>
+                <Anchor component={Link} href="/guides/stoimost-privoza">Как рассчитать привоз</Anchor>
+                <Anchor component={Link} href="/auth/signup">Зарегистрироваться</Anchor>
+              </Group>
+            </Card>
+          )}
           {tags.length > 0 && (
             <Stack gap="xs" mt="xl">
               <Text size="xs" fw={700} tt="uppercase" c="dimmed" lts="0.05em">Темы материала</Text>
