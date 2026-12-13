@@ -100,9 +100,14 @@ function normalizeListing<T extends {
  * Сбой базы не должен ронять главную: она остаётся рабочей и без
  * стартового наполнения — карточки дорисует браузер, как раньше.
  */
-export async function getCatalogFirstPage() {
+export async function getCatalogFirstPage(vehicleType?: string) {
   try {
-    const where: Prisma.ListingWhereInput = { ...publicListingWhere }
+    const where: Prisma.ListingWhereInput = {
+      ...publicListingWhere,
+      ...(vehicleType === "parts" ? { partId: { not: null } } : {
+        vehicleId: { not: null }, ...(vehicleType && { vehicle: { vehicleType } }),
+      }),
+    }
 
     const [listings, total] = await Promise.all([
       prisma.listing.findMany({

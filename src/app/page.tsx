@@ -1,11 +1,15 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
+import Link from "next/link"
+import MarketLinks from "@/components/seo/MarketLinks"
 import HomeCatalog from "@/components/catalog/HomeCatalog"
 import ForumHighlights from "@/components/forum/ForumHighlights"
 import HomeMarketBlock from "@/components/home/HomeMarketBlock"
 import { getCatalogFirstPage } from "@/lib/catalog-first-page"
 
 export const metadata: Metadata = {
+  title: { absolute: "Купить и продать авто в России, машины из-за рубежа — LeWheel" },
+  description: "Сравните цены, пробег и фотографии автомобилей в своём городе. Найдите авто на зарубежных аукционах, проверьте историю по VIN или разместите объявление.",
   alternates: { canonical: "/" },
 }
 
@@ -41,6 +45,7 @@ export default async function RootPage() {
       <HomeCatalog initialListings={initialListings ?? undefined} />
       {/* Запчасти и автотовары — вход в новые разделы с главной: раньше
           каталоги по маркам и магазины были видны только из меню. */}
+      <Suspense fallback={null}><MarketLinks imports /></Suspense>
       <Suspense fallback={null}>
         <HomeMarketBlock />
       </Suspense>
@@ -61,6 +66,14 @@ export default async function RootPage() {
           Класс, а не Container: ограничение задаёт то же правило
           `[data-lw-home]`, что и для прочих секций, и створ останется
           общим, если однажды поменяется. */}
+      <section style={{ maxWidth: 1280, margin: "24px auto", paddingInline: 16 }}>
+        <h2 style={{ fontSize: 21 }}>Как выбрать автомобиль на LeWheel</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 20, marginTop: 12 }}>
+          <p><strong>Покупка в России</strong><br />В <Link href="/category/cars">объявлениях</Link> выберите город, модель и год. Сравните цены машин с похожим пробегом.</p>
+          <p><strong>Заказ из-за рубежа</strong><br />Откройте <Link href="/auctions">карточку лота</Link> и сопоставьте расчёт с доставкой и таможенными платежами с ценой в своём городе.</p>
+          <p><strong>Перед осмотром</strong><br /><Link href="/services/history-check">Проверьте историю по VIN или госномеру</Link>. Сверьте VIN с документами и уточните у продавца сведения, которых нет в отчёте.</p>
+        </div>
+      </section>
       <div className="home-forum-slot">
         <Suspense fallback={null}>
           <ForumHighlights />

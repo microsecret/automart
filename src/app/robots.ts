@@ -14,7 +14,8 @@ export default function robots(): MetadataRoute.Robots {
          следом: они порождают страницы-дубли на каждый набор параметров и
          съедали бюджет обхода, который нужен объявлениям и городам. */
       disallow: [
-        "/api/", "/admin/", "/dashboard/", "/favorites/", "/notifications/", "/messages/", "/auth/",
+        "/api/", "/admin", "/dashboard", "/favorites", "/notifications", "/messages", "/auth/",
+        "/listings/*/edit", "/listings/*/promote", "/telegram",
         "/listings/create/", "/moderation/", "/compare", "/forum/search", "/forum/subscriptions",
       ],
     },

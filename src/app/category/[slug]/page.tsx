@@ -2,6 +2,8 @@ export const dynamic = "force-dynamic"
 
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
+import { getCatalogFirstPage } from "@/lib/catalog-first-page"
+import MarketLinks from "@/components/seo/MarketLinks"
 import HomePage from "@/components/catalog/HomeCatalog"
 import { TRANSPORT_CATEGORIES } from "@/lib/catalog"
 import { buildSeoMetadata } from "@/lib/seo-metadata"
@@ -21,7 +23,7 @@ type CategoryPageProps = {
 }
 
 const CATEGORY_SEO: Record<string, { title: string; description: string; keywords: string[] }> = {
-  cars: { title: "Легковые автомобили — купить и продать авто", description: "Объявления легковых автомобилей с фото, характеристиками, историей и фильтрами по марке, цене, году и городу.", keywords: ["купить автомобиль", "продать авто", "легковые автомобили", "авто с пробегом"] },
+  cars: { title: "Купить легковой автомобиль — цены и объявления", description: "Объявления легковых автомобилей с фото, характеристиками, историей и фильтрами по марке, цене, году и городу.", keywords: ["купить автомобиль", "продать авто", "легковые автомобили", "авто с пробегом"] },
   moto: { title: "Мотоциклы и мототехника", description: "Мотоциклы и мототехника: объявления владельцев, подробные характеристики, пробег, состояние и местонахождение.", keywords: ["купить мотоцикл", "мототехника", "мотоциклы с пробегом"] },
   trucks: { title: "Грузовики и коммерческий транспорт", description: "Грузовые автомобили и коммерческий транспорт с фильтрами по кузову, грузоподъёмности, пробегу и состоянию.", keywords: ["купить грузовик", "коммерческий транспорт", "грузовые автомобили"] },
   special: { title: "Спецтехника — объявления о продаже", description: "Строительная, сельскохозяйственная и коммунальная спецтехника в едином каталоге LeWheel.", keywords: ["купить спецтехнику", "строительная техника", "сельхозтехника"] },
@@ -42,16 +44,18 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const category = TRANSPORT_CATEGORIES.find((c) => c.slug === slug)
   const make = typeof query.make === "string" ? query.make : undefined
 
-  if (!CATEGORY_SEO[slug]) notFound()
+  if (!Object.hasOwn(CATEGORY_SEO, slug)) notFound()
 
+  const initialListings = make ? undefined : await getCatalogFirstPage(SLUG_TO_VEHICLE_TYPE[slug] || "parts") ?? undefined
   if (slug === "parts") {
-    return <HomePage key={`parts-${make || ""}`} initialMake={make} initialType="part" pageTitle="Запчасти" categorySlug="parts" />
+    return <HomePage initialListings={initialListings} key={`parts-${make || ""}`} initialMake={make} initialType="part" pageTitle="Запчасти" categorySlug="parts" />
   }
 
   const vehicleType = SLUG_TO_VEHICLE_TYPE[slug] || "CAR"
 
   return (
-    <HomePage
+    <>
+    <HomePage initialListings={initialListings}
       key={`${slug}-${make || ""}`}
       initialMake={make}
       initialType="vehicle"
@@ -59,5 +63,7 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
       pageTitle={category?.label}
       categorySlug={slug}
     />
+    {slug === "cars" && <MarketLinks />}
+    </>
   )
 }

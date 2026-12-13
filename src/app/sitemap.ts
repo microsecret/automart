@@ -1,6 +1,7 @@
 import { MetadataRoute } from "next"
 import { prisma } from "@/lib/prisma"
 import { newsHref } from "@/lib/news"
+import { carCities } from "@/lib/car-cities"
 import { getSiteUrl } from "@/lib/site-url"
 import { buildPublicAuctionPolicy } from "@/lib/auction-public-catalog"
 import { publicListingWhere } from "@/lib/listing-lifecycle"
@@ -43,9 +44,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]
 
   const pages: MetadataRoute.Sitemap = [
+    ...(await carCities().catch(() => [])).map(({ href }) => ({ url: baseUrl + href })),
     ...staticPages.map((path) => ({
       url: `${baseUrl}${path}`,
-      lastModified: now,
       changeFrequency: path === "" ? ("always" as const) : ("daily" as const),
       priority: path === "" ? 1 : path.startsWith("/category") ? 0.9 : 0.7,
     })),
@@ -60,7 +61,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }).catch(() => [])
   for (const row of groupCounts) {
     const group = row.productGroup ? PRODUCT_GROUP_BY_KEY.get(row.productGroup) : null
-    if (group && row._count._all > 0) pages.push({ url: `${baseUrl}${groupHref(group)}`, lastModified: now, changeFrequency: "daily", priority: 0.7 })
+    if (group && row._count._all > 0) pages.push({ url: `${baseUrl}${groupHref(group)}`, changeFrequency: "daily", priority: 0.7 })
   }
 
   /* Каталоги запчастей по маркам: страница марки отвечает на запрос
@@ -68,7 +69,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
      моделей сюда не идут: их тысячи, а пустые поисковик сочтёт дублями. */
   for (const region of CATALOG_REGIONS) {
     for (const brand of catalogBrandsByRegion(region)) {
-      pages.push({ url: `${baseUrl}${catalogHref(brand.name)}`, lastModified: now, changeFrequency: "weekly", priority: 0.6 })
+      pages.push({ url: `${baseUrl}${catalogHref(brand.name)}`, changeFrequency: "weekly", priority: 0.6 })
     }
   }
 
@@ -95,7 +96,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       if (!slug) continue
       pages.push({
         url: `${baseUrl}/parts-finder/${slug}`,
-        lastModified: now,
         changeFrequency: "daily" as const,
         priority: 0.8,
       })
@@ -125,8 +125,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       if (!slug || !CITY_COORDINATES[row.city]) continue
       pages.push({
         url: `${baseUrl}/services/fuel-map/${slug}`,
-        lastModified: now,
-        /* Цены меняются каждый день, и поисковику стоит заходить так же
+          /* Цены меняются каждый день, и поисковику стоит заходить так же
            часто: устаревшая цена в выдаче хуже её отсутствия. */
         changeFrequency: "daily" as const,
         priority: 0.8,
@@ -162,8 +161,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       prisma.auctionListing.findMany({
         where: auctionPolicy.where,
         select: { id: true, updatedAt: true },
-        orderBy: { updatedAt: "desc" },
-        take: 10_000,
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        take: 50_000,
       }),
       prisma.forumSection.findMany({
         select: { slug: true, lastPostAt: true },
@@ -194,7 +193,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       }).catch(() => []),
     ])
 
-    return [
+    const primary: MetadataRoute.Sitemap = [
       ...pages,
       ...news.map((article) => ({
         url: `${baseUrl}${newsHref(article)}`,
@@ -214,23 +213,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         changeFrequency: "weekly" as const,
         priority: 0.75,
       }] : []),
-      ...auctions.map((auction) => ({
-        url: `${baseUrl}/auctions/${auction.id}`,
-        lastModified: auction.updatedAt,
-        changeFrequency: "daily" as const,
-        priority: 0.85,
-      })),
       // Приоритет выше карточки лота: лот исчезает вместе с продажей, а
       // направление остаётся и накапливает позиции в выдаче.
       ...landings.map((landing) => ({
         url: `${baseUrl}/auctions/iz/${landing.countrySlug}/${landing.makeSlug}`,
-        lastModified: now,
         changeFrequency: "daily" as const,
         priority: 0.9,
       })),
       ...newsTags.map((tag) => ({
         url: `${baseUrl}/news/tema/${tag.slug}`,
-        lastModified: now,
         changeFrequency: "daily" as const,
         priority: 0.7,
       })),
@@ -242,7 +233,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       })),
       ...forumSections.map((section) => ({
         url: `${baseUrl}/forum/${section.slug}`,
-        lastModified: section.lastPostAt || now,
+        lastModified: section.lastPostAt ?? undefined,
         changeFrequency: "daily" as const,
         priority: 0.8,
       })),
@@ -251,6 +242,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         lastModified: topic.lastPostAt,
         changeFrequency: "weekly" as const,
         priority: 0.6,
+      })),
+    ]
+    const unique = Array.from(new Map(primary.map(entry => [entry.url, entry])).values())
+    return [
+      ...unique.slice(0, 50_000),
+      ...auctions.slice(0, Math.max(0, 50_000 - unique.length)).map((auction) => ({
+        url: `${baseUrl}/auctions/${auction.id}`,
+        lastModified: auction.updatedAt,
+        changeFrequency: "daily" as const,
+        priority: 0.85,
       })),
     ]
   } catch (error) {

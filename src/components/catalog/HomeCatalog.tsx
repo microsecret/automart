@@ -348,7 +348,11 @@ export default function HomePage(p: HomePageProps = {}) {
   const { data, error, isLoading, isValidating, mutate } = useSWR<ListingsResponse>(
     listingsKey,
     fetcher,
-    listingsKey === CATALOG_FIRST_PAGE_KEY && p.initialListings
+    (p.initialVehicleType
+      ? listingsKey === CATALOG_FIRST_PAGE_KEY.replace("type=vehicle", "type=vehicle&vehicleType=" + p.initialVehicleType)
+      : p.initialType === "part"
+        ? listingsKey === CATALOG_FIRST_PAGE_KEY.replace("type=vehicle", "type=part")
+        : listingsKey === CATALOG_FIRST_PAGE_KEY) && p.initialListings
       ? { fallbackData: p.initialListings }
       : undefined,
   )

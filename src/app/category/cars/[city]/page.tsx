@@ -1,0 +1,86 @@
+import { askingPrices } from "@/lib/asking-prices"
+import { cache } from "react"
+import Link from "next/link"
+import { notFound } from "next/navigation"
+import { prisma } from "@/lib/prisma"
+import { cityMinimum, publicCars } from "@/lib/car-cities"
+import { cityFromSlug, toCitySlug } from "@/lib/fuel-city-slug"
+import { cityInPrepositional } from "@/lib/city-declension"
+import { buildSeoMetadata } from "@/lib/seo-metadata"
+import { absoluteUrl } from "@/lib/site-url"
+import { parseMarketplaceImages } from "@/lib/media-url"
+import StructuredData from "@/components/seo/StructuredData"
+
+export const dynamic = "force-dynamic"
+type Props = { params: Promise<{ city: string }> }
+const rub = (n: number) => n.toLocaleString("ru-RU") + " ₽"
+
+const loadCity = cache(async (slug: string) => {
+  const city = cityFromSlug(slug)
+  if (!city || toCitySlug(city) !== slug) notFound()
+  const cars = await prisma.vehicle.findMany({
+    where: { ...publicCars, location: city },
+    select: { id: true, make: true, model: true, year: true, mileage: true, price: true, images: true },
+    orderBy: [{ price: "asc" }, { id: "asc" }], take: 60,
+  })
+  if (!cars.length) notFound()
+  const title = `Купить авто в ${cityInPrepositional(city)} — цены и объявления`
+  const canonical = `/category/cars/${slug}`
+  const prices = askingPrices(cars.length < 60 ? cars : await prisma.vehicle.findMany({
+    where: { ...publicCars, location: city }, select: { price: true },
+  }))
+  return { city, cars, title, canonical, prices }
+})
+
+export async function generateMetadata({ params }: Props) {
+  const { title, city, canonical, cars, prices } = await loadCity((await params).city)
+  const meta = buildSeoMetadata({
+    title, canonical,
+    description: `Легковые автомобили в ${cityInPrepositional(city)}${prices ? " от " + rub(prices.min) : ""}. Сравните цены, год выпуска и пробег. Посмотрите фотографии и свяжитесь с продавцом через LeWheel.`,
+  })
+  if (cars.length < cityMinimum) meta.robots = { index: false, follow: true }
+  return meta
+}
+
+export default async function CityCars({ params }: Props) {
+  const { title, city, canonical, cars, prices } = await loadCity((await params).city)
+  const items = cars.map(car => ({
+    ...car, href: `/listings/vehicle/${car.id}`, label: `${car.make} ${car.model}, ${car.year}`,
+    image: parseMarketplaceImages(car.images)?.[0],
+  }))
+  const crumbs = [["Главная", "/"], ["Легковые автомобили", "/category/cars"], [city, canonical]]
+  return (
+    <section style={{ maxWidth: 1180, margin: "24px auto", paddingInline: 16 }}>
+      <StructuredData data={{ "@context": "https://schema.org", "@graph": [
+        { "@type": "BreadcrumbList", itemListElement: crumbs.map(([name, path], i) => ({
+          "@type": "ListItem", position: i + 1, name, item: absoluteUrl(path),
+        })) },
+        { "@type": "CollectionPage", name: title, url: absoluteUrl(canonical), inLanguage: "ru-RU",
+          mainEntity: { "@type": "ItemList", numberOfItems: items.length, itemListElement: items.map((item, i) => ({
+            "@type": "ListItem", position: i + 1, name: item.label, url: absoluteUrl(item.href),
+          })) } },
+      ] }} />
+      <nav aria-label="Навигация">{crumbs.slice(0,2).map(([name,path]) => <span key={path}><Link href={path}>{name}</Link> / </span>)}{city}</nav>
+      <h1 style={{ lineHeight: 1.2, marginBlock: 18 }}>{title}</h1>
+      {prices && <aside style={{ padding: 18, background: "var(--mantine-color-teal-light)", borderRadius: 14 }}>
+        <h2 style={{ fontSize: 20 }}>Сколько стоит автомобиль в {cityInPrepositional(city)}?</h2>
+        <p>По активным объявлениям LeWheel цены продавцов составляют от {rub(prices.min)} до {rub(prices.max)}. Медиана — <strong>{rub(prices.median)}</strong>.</p>
+        <small>Объявлений с ценой — {prices.count}. В расчёт входят все марки и годы выпуска. Итоговая сумма сделки может отличаться.</small>
+      </aside>}
+      <p style={{ marginTop: 16 }}>Показано {items.length} авто. Для сравнения выберите одну модель и близкие годы выпуска, затем сопоставьте пробег и комплектацию.</p>
+      <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 265px), 1fr))", marginBlock: 20 }}>
+        {items.map((item, index) => (
+          <Link key={item.id} href={item.href} prefetch={false} style={{ color: "inherit", overflow: "hidden", border: "1px solid var(--mantine-color-default-border)", borderRadius: 14, background: "var(--mantine-color-body)" }}>
+            {item.image && <img src={item.image} alt={item.label} loading={index < 3 ? "eager" : "lazy"} style={{ width: "100%", aspectRatio: "16/10", objectFit: "cover" }} />}
+            <div style={{ padding: 16 }}>
+              <h2 style={{ fontSize: 18 }}>{item.label}</h2>
+              <strong>{item.price > 0 ? rub(item.price) : "Цена по запросу"}</strong>
+              {item.mileage != null && <> · {item.mileage.toLocaleString("ru-RU")} км</>}
+            </div>
+          </Link>
+        ))}
+      </div>
+      <p><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link> · <Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></p>
+    </section>
+  )
+}

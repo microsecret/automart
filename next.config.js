@@ -168,6 +168,10 @@ const nextConfig = {
     // перезаписал бы заголовки Mini App. Маршрут Mini App исключён из общего
     // правила через missing-условие, а не только порядком объявления.
     return [
+      ...["/admin/:path*", "/dashboard/:path*", "/auth/:path*", "/telegram/:path*", "/messages/:path*",
+        "/notifications/:path*", "/listings/create/:path*", "/listings/:id/edit", "/listings/:id/promote"].map(source => ({
+        source, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      })),
       { source: "/telegram", headers: telegramEmbedHeaders },
       { source: "/telegram/:path*", headers: telegramEmbedHeaders },
       {

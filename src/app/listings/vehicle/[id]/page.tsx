@@ -9,6 +9,8 @@ import { isListingModerator, LISTING_STATUS, publicListingWhere } from "@/lib/li
 import VehicleDetailClient from "./VehicleDetailClient"
 import { findLabel, BODY_TYPES, DRIVE_TYPES, CONDITIONS, STEERING_WHEELS, DOCUMENT_STATUSES, DAMAGE_INFO, SELLER_TYPES, AVAILABILITY_TYPES, getFuelOptions, getTransmissionOptions, getUsageMeta, isImplausiblyNew, supportsTransmission } from "@/lib/constants"
 import { cityInPrepositional } from "@/lib/geo"
+import { absoluteUrl } from "@/lib/site-url"
+import { parseMarketplaceImages } from "@/lib/media-url"
 import { parseImages } from "@/lib/format"
 import { rankSimilarVehicles } from "@/lib/listing-similarity"
 import { YEAR_SPREAD, buildPriceVerdict } from "@/lib/listing-price-verdict"
@@ -283,9 +285,14 @@ export default async function VehicleDetailPage({ params }: PageProps) {
   }
 
   const usageMeta = getUsageMeta(vehicle.vehicleType)
+  const canonicalUrl = absoluteUrl(`/listings/vehicle/${vehicle.id}`)
+  const photos = parseMarketplaceImages(vehicle.images, 50)?.map(src => absoluteUrl(src))
   const jsonLd = {
     "@context": "https://schema.org",
-    "@type": "Vehicle",
+    "@type": vehicle.vehicleType === "CAR" ? ["Product", "Car"] : ["Product", "Vehicle"],
+    "@id": canonicalUrl + "#vehicle",
+    url: canonicalUrl,
+    ...(photos?.length && { image: photos }),
     "name": `${vehicle.year} ${vehicle.make} ${vehicle.model}`,
     "brand": { "@type": "Brand", "name": vehicle.make },
     "model": vehicle.model,
@@ -296,17 +303,19 @@ export default async function VehicleDetailPage({ params }: PageProps) {
     "vehicleConfiguration": vehicle.bodyType || undefined,
     "color": vehicle.color || undefined,
     "vehicleEngine": vehicle.engineVolume ? { "@type": "EngineSpecification", "engineDisplacement": { "@type": "QuantitativeValue", "value": vehicle.engineVolume * 1000, "unitCode": "CMQ" } } : undefined,
-    "offers": {
+    "offers": vehicle.price > 0 ? {
+      url: canonicalUrl,
+      availableAtOrFrom: { "@type": "Place", name: vehicle.location },
       "@type": "Offer",
       "price": vehicle.price,
       "priceCurrency": "RUB",
       "itemCondition": `https://schema.org/${vehicle.condition === "NEW" && !isImplausiblyNew(vehicle.condition, vehicle.mileage) ? "NewCondition" : "UsedCondition"}`,
-    },
+    } : undefined,
   }
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
+      {listing.status === LISTING_STATUS.ACTIVE && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />}
       <VehicleDetailClient data={data} />
     </>
   )

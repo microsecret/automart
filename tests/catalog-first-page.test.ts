@@ -69,3 +69,12 @@ test("заглушка не подменяет собой готовые сер�
      витрины теряет смысл. */
   assert.match(client, /isLoading && !data \?/)
 })
+
+test("категории получают только свою стартовую выдачу", () => {
+  const category = read("../src/app/category/[slug]/page.tsx")
+  assert.ok(category.includes("make ? undefined : await getCatalogFirstPage("))
+  assert.ok(server.includes("vehicle: { vehicleType }"))
+  assert.ok(server.includes('vehicleType === "parts" ? { partId: { not: null } }'))
+  assert.ok(client.includes('listingsKey === CATALOG_FIRST_PAGE_KEY.replace("type=vehicle", "type=vehicle&vehicleType=" + p.initialVehicleType)'))
+  assert.ok(client.includes('listingsKey === CATALOG_FIRST_PAGE_KEY.replace("type=vehicle", "type=part")'))
+})
