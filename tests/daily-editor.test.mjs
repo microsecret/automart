@@ -29,6 +29,12 @@ test("reject added facts, altered numbers and injected links in both modes",()=>
     assert.ok(p.grammar.startsWith("root ::="))
   }
 })
+test("show small groups separately from per-year figures",()=>{
+  const p=plan({...sample,all:{...sample.all,size:34}},"review")
+  const text=p.render(p.choices.map(g=>g[0]).join("\n"),"2026-12-13").content
+  assert.match(text,/Их количество — 4/)
+  assert.match(text,/общая ценовая зона/)
+})
 test("search signals only affect priority, never the text",()=>{
   const organic=rank(sample)
   const ranked=rank(sample,["Hyundai Casper"],["hyundai casper цена", "lada цена"],10)
