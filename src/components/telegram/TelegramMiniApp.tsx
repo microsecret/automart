@@ -38,7 +38,7 @@ import TelegramOnboarding from "./TelegramOnboarding"
    «Регистрация не завершена» за действие, которого он не совершал. */
 type Status = "loading" | "ready" | "browser" | "signup" | "error"
 
-export default function TelegramMiniApp() {
+export default function TelegramMiniApp({ cityLinks }: { cityLinks?: React.ReactNode }) {
   /* Раздел читается из адреса, а не хранится в состоянии.
 
      Тогда кнопка «назад» в Telegram возвращает к предыдущей вкладке, а
@@ -168,6 +168,7 @@ export default function TelegramMiniApp() {
       <TelegramShell title={heading.title} subtitle={heading.subtitle} activeTab={heading.href} signedIn={false}>
         <TelegramOnboarding />
         {tab === "vehicles" && <TelegramHome signedIn={false} botUsername={botUsername} />}
+        {tab === "vehicles" && cityLinks}
         {/* Плашка входа — одна строка с переходом, а не абзац и кнопка во
             всю ширину: прежние два блока занимали полэкрана, и машины
             начинались ниже середины. Тревожный вид — только настоящей
@@ -205,6 +206,7 @@ export default function TelegramMiniApp() {
     >
       <TelegramOnboarding />
       {tab === "vehicles" && <TelegramHome signedIn={status === "ready"} botUsername={botUsername} />}
+      {tab === "vehicles" && cityLinks}
       {/* Лента показывается сразу, вход подтягивается сбоку.
 
           Здесь стоял экран ожидания со спиннером: человек открывал

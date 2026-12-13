@@ -9,6 +9,7 @@ import { cityInPrepositional } from "@/lib/city-declension"
 import { buildSeoMetadata } from "@/lib/seo-metadata"
 import { absoluteUrl } from "@/lib/site-url"
 import { parseMarketplaceImages } from "@/lib/media-url"
+import styles from "@/components/seo/market.module.css"
 import StructuredData from "@/components/seo/StructuredData"
 
 export const dynamic = "force-dynamic"
@@ -50,7 +51,7 @@ export default async function CityCars({ params }: Props) {
   }))
   const crumbs = [["Главная", "/"], ["Легковые автомобили", "/category/cars"], [city, canonical]]
   return (
-    <section style={{ maxWidth: 1180, margin: "24px auto", paddingInline: 16 }}>
+    <section className={styles.city} style={{ maxWidth: 1180, margin: "24px auto", paddingInline: 16 }}>
       <StructuredData data={{ "@context": "https://schema.org", "@graph": [
         { "@type": "BreadcrumbList", itemListElement: crumbs.map(([name, path], i) => ({
           "@type": "ListItem", position: i + 1, name, item: absoluteUrl(path),
@@ -80,7 +81,7 @@ export default async function CityCars({ params }: Props) {
           </Link>
         ))}
       </div>
-      <p><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link> · <Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></p>
+      <nav className={styles.actions} aria-label="Действия с автомобилями"><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link><Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></nav>
     </section>
   )
 }

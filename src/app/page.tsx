@@ -42,7 +42,7 @@ export default async function RootPage() {
 
   return (
     <>
-      <HomeCatalog initialListings={initialListings ?? undefined} />
+      <HomeCatalog cityLinks={<Suspense fallback={null}><MarketLinks /></Suspense>} initialListings={initialListings ?? undefined} />
       {/* Запчасти и автотовары — вход в новые разделы с главной: раньше
           каталоги по маркам и магазины были видны только из меню. */}
       <Suspense fallback={null}><MarketLinks imports /></Suspense>

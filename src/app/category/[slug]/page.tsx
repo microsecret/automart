@@ -54,8 +54,8 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const vehicleType = SLUG_TO_VEHICLE_TYPE[slug] || "CAR"
 
   return (
-    <>
     <HomePage initialListings={initialListings}
+      cityLinks={slug === "cars" ? <MarketLinks /> : null}
       key={`${slug}-${make || ""}`}
       initialMake={make}
       initialType="vehicle"
@@ -63,7 +63,5 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
       pageTitle={category?.label}
       categorySlug={slug}
     />
-    {slug === "cars" && <MarketLinks />}
-    </>
   )
 }

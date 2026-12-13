@@ -1,8 +1,11 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 import Script from "next/script"
+import MarketLinks from "@/components/seo/MarketLinks"
 import TelegramMiniApp from "@/components/telegram/TelegramMiniApp"
 import "./telegram.css"
+
+export const revalidate = 300
 
 export const metadata: Metadata = {
   title: "LeWheel в Telegram",
@@ -20,7 +23,7 @@ export default function TelegramPage() {
       {/* Раздел приложения читается из адреса, а чтение строки запроса
           требует границы Suspense: без неё сборка страницы падает. */}
       <Suspense fallback={null}>
-        <TelegramMiniApp />
+        <TelegramMiniApp cityLinks={<Suspense fallback={null}><MarketLinks telegram /></Suspense>} />
       </Suspense>
     </>
   )

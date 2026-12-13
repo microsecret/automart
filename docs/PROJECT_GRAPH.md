@@ -295,6 +295,7 @@ external action such as a Telegram broadcast.
 ## SEO graph
 
 City car collections use car-cities.ts, MarketLinks and category/cars/[city].
+HomeCatalog and TelegramMiniApp accept the same server-rendered city links. Telegram adds a session hint to the canonical public paths.
 Three active cars qualify a city for sitemap and discovery links. Category pages
 use getCatalogFirstPage with the exact client filter key. The sitemap reserves
 space for permanent pages before adding the most recently updated public lots.

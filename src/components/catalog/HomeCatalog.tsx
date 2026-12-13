@@ -30,6 +30,7 @@ import SaveSearchButton from "@/components/search/SaveSearchButton"
 type HomePageProps = {
   /* Первая страница витрины, отрисованная на сервере: без неё робот
      видел разметку без единой ссылки на объявление. */
+  cityLinks?: React.ReactNode
   initialListings?: ListingsResponse
   initialQuery?: string
   initialMake?: string
@@ -616,6 +617,7 @@ export default function HomePage(p: HomePageProps = {}) {
           ним: они отвечают на вопрос «что тут ещё есть», который
           возникает уже после просмотра товара. */}
 
+      {p.cityLinks}
       <Group id="catalog" justify="space-between" align="center" className={`catalog-heading${hasCategoryArtwork ? " catalog-heading--illustrated" : ""}${daylightScene ? " catalog-heading--daylight" : ""}`}>
         <Group gap="md" wrap="nowrap" className="catalog-heading__identity">
           {daylightScene ? <picture className="catalog-heading__picture">
