@@ -25,7 +25,7 @@ export default async function Guides() {
       </div>
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
         {buyerGuides.map(g => <Card key={g.slug} component={Link} href={"/guides/" + g.slug} withBorder radius="lg" padding="lg">
-          <Card.Section style={{ height: 128, background: "center 54% / cover url(/share/" + g.cover + ".jpg)" }} />
+          <div aria-hidden="true" style={{ height: 128, margin: "calc(-1 * var(--mantine-spacing-lg)) calc(-1 * var(--mantine-spacing-lg)) 0", background: "center 54% / cover url(/share/" + g.cover + ".jpg)" }} />
           <Title order={2} size="h4" mt="md">{g.title}</Title>
           <Text size="sm" c="dimmed" mt="xs">{g.description}</Text>
         </Card>)}

@@ -56,10 +56,17 @@ check() {
   check_collection '/api/listings?limit=1' listings || return 1
   check_collection '/api/auctions?view=card&limit=1' listings || return 1
   check_collection '/api/news?limit=1' news || return 1
+  for path in /guides /guides/proverka-vin; do
+    status="$(curl -s --max-time 22 --connect-timeout 3 -A 'Googlebot' -o "$VERIFY_DIR/home.html" -w '%{http_code}' "$BASE$path")"
+    if [ "$status" != "200" ] || ! grep -q '<h1' "$VERIFY_DIR/home.html"; then
+      echo "verify: $path недоступен или нет заголовка ($status)"
+      return 1
+    fi
+  done
   for path in /auctions /parts-finder /services/fuel-map; do
     curl -s "${CURL_OPTIONS[@]}" -o /dev/null "$BASE$path" || true
   done
-  echo "verify: главная, CSS, объявления, аукционы и новости доступны"
+  echo "verify: главная, CSS, объявления, аукционы, новости и гиды доступны"
 }
 
 if check; then
