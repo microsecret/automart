@@ -29,6 +29,10 @@ test("reject added facts, altered numbers and injected links in both modes",()=>
     assert.ok(p.grammar.startsWith("root ::="))
   }
 })
+test("practical guide avoids repeating the opening year pair",()=>{
+  const p=plan(sample,"practice")
+  for (const intro of p.choices[2]) assert.doesNotMatch(intro,/2024 и 2023/)
+})
 test("show small groups separately from per-year figures",()=>{
   const p=plan({...sample,all:{...sample.all,size:34}},"review")
   const text=p.render(p.choices.map(g=>g[0]).join("\n"),"2026-12-13").content

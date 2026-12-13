@@ -74,6 +74,7 @@ async function issue(kind) {
     where: { sourceKey: { startsWith: "lewheel-editor:" } },
     select: { sourceUrl: true, tags: true, publishedAt: true }, orderBy: {publishedAt:"desc"}, take: 500,
   })
+  const covered = new Set(previous.map(row => row.sourceUrl))
   const cooling = new Set(previous.filter(row => row.publishedAt.getTime() > Date.now()-35*86400000).map(row => row.sourceUrl))
   const source = slug => "https://lewheel.ru/guides/" + slug
   let trends = []
@@ -81,15 +82,16 @@ async function issue(kind) {
     const rss = await external("https://trends.google.com/trending/rss?geo=RU")
     trends = [...rss.matchAll(/<item>\s*<title>([^<]+)<\/title>/g)].map(m => m[1])
   } catch { console.warn("Trends unavailable") }
+  const priority = (a,b) => Number(covered.has(source(a.slug))) - Number(covered.has(source(b.slug)))
   const topics = (await editorial()).filter(t => validTopic(t) && !cooling.has(source(t.slug)))
-    .sort((a,b)=>rank(b,trends).score - rank(a,trends).score)
+    .sort((a,b)=>priority(a,b) || rank(b,trends).score - rank(a,trends).score)
   const shortlist = []
   for (const t of topics.slice(0,6)) {
     shortlist.push(await signalFor(t,trends))
     await delay(process.env.YANDEX_WORDSTAT_TOKEN ? 1100 : 300)
   }
   console.log("Demand", { trends:trends.length, suggestions:shortlist.filter(t=>t.demand.intent).length, wordstat:!!process.env.YANDEX_WORDSTAT_TOKEN })
-  const ranked = shortlist.sort((a,b)=>b.demand.score-a.demand.score)
+  const ranked = shortlist.sort((a,b)=>priority(a,b) || b.demand.score-a.demand.score)
   const reserve = topics.slice(6).map(t => ({ ...t, demand: rank(t,trends) }))
   for (const topic of [...ranked, ...reserve]) {
     const r = await editorial(topic.slug)
