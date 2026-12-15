@@ -12,6 +12,12 @@ export function packageSize(plan: { scope: PublicationScope; limit: number }) {
   return plan.scope === "chat" ? plan.limit * PACKAGE_DAYS : plan.limit
 }
 
+export function packageState(startsAt: Date | null, expiresAt: Date | null, now: Date) {
+  if (!startsAt || !expiresAt) return "unconfirmed"
+  if (expiresAt <= now) return "expired"
+  return startsAt > now ? "scheduled" : "active"
+}
+
 export function packageBalance(plan: { scope: PublicationScope; limit: number }, used: number, periodUsed: number) {
   const periodRemaining = Math.max(0, packageSize(plan) - periodUsed)
   return { periodRemaining, remaining: Math.min(periodRemaining, Math.max(0, plan.limit - used)) }

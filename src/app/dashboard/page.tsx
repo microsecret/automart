@@ -21,6 +21,7 @@ import ScenicBanner from "@/components/ui/ScenicBanner"
 import SubscriptionsPanel from "@/components/dashboard/SubscriptionsPanel"
 import PublicationTariffs from "@/app/services/publication-access/publication-tariffs"
 import Campaign from "@/components/campaigns/Campaign"
+import PackageHistory from "@/components/dashboard/PackageHistory"
 import PromotionPanel, { type PromotionOrder } from "@/components/dashboard/PromotionPanel"
 import { FORUM_SIGNATURE_MAX } from "@/lib/forum"
 import AvatarUpload from "@/components/dashboard/AvatarUpload"
@@ -559,8 +560,8 @@ function DashboardContent() {
               activePromotions={stats.activePromotions}
               paidCount={stats.promotionPaidCount}
               orders={data.promotionOrders}
-              onViewListings={() => selectTab("listings")}
             >
+              {!searchParams.get("publicationOrder") && <PackageHistory key={session?.user?.id} />}
               <PublicationTariffs embedded cities={data.publicationCities} />
             </PromotionPanel>
           </Stack>

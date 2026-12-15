@@ -1,7 +1,18 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { PUBLICATION_PLANS, packageSize, packageBalance } from "../src/lib/publication-plans.ts"
+import { PUBLICATION_PLANS, packageSize, packageBalance, packageState } from "../src/lib/publication-plans.ts"
 import { createYookassaPayment, successfulPayments } from "../src/lib/yookassa.ts"
+
+test("Период пакета включает начало, исключает конец и не подтверждает пустой заказ", () => {
+  const start = new Date("2026-12-01T00:00:00Z")
+  const end = new Date("2026-12-31T00:00:00Z")
+  assert.equal(packageState(null, null, start), "unconfirmed")
+  assert.equal(packageState(start, null, start), "unconfirmed")
+  assert.equal(packageState(start, end, new Date(+start - 1)), "scheduled")
+  assert.equal(packageState(start, end, start), "active")
+  assert.equal(packageState(start, end, new Date(+end - 1)), "active")
+  assert.equal(packageState(start, end, end), "expired")
+})
 
 test("Chat day 31 cannot extend a fully used 30-day package", () => {
   for (const [plan, total] of [[PUBLICATION_PLANS.chat1, 30], [PUBLICATION_PLANS.chat3, 90], [PUBLICATION_PLANS.chat5, 150]]) {

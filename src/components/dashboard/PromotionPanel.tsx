@@ -33,7 +33,6 @@ type PromotionPanelProps = {
   activePromotions: number
   paidCount: number
   orders: PromotionOrder[]
-  onViewListings: () => void
 }
 
 const PROMOTION_STATUS_META: Record<string, { label: string; color: string }> = {
@@ -63,13 +62,13 @@ const formatOrderDate = (value: string) => new Intl.DateTimeFormat("ru-RU", {
   timeStyle: "short",
 }).format(new Date(value))
 
-export default function PromotionPanel({ children, spentRub, activePromotions, paidCount, orders, onViewListings }: PromotionPanelProps) {
+export default function PromotionPanel({ children, spentRub, activePromotions, paidCount, orders }: PromotionPanelProps) {
   return (
     <Stack gap="md">
       <ScenicBanner scene="payments">
         <Stack gap="sm" maw={520}>
           <Text component="h2" fw={800} fz="h2">Продвижение объявлений</Text>
-          <Button onClick={onViewListings} color="indigo" w="fit-content">Продвинуть объявление</Button>
+          <Button component={Link} href="/services/advertising?offer=promotion" color="indigo" w="fit-content">Продвинуть объявление</Button>
         </Stack>
       </ScenicBanner>
       {children}
@@ -77,7 +76,7 @@ export default function PromotionPanel({ children, spentRub, activePromotions, p
       <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
         <MetricCard label="Оплачено за продвижение" value={formatRubles(spentRub)} icon={<IconCreditCard size={20} />} color="indigo" size="md" />
         <MetricCard label="Активные продвижения" value={activePromotions} icon={<IconTrendingUp size={20} />} color="teal" size="md" />
-        <MetricCard label="Успешные оплаты" value={paidCount} icon={<IconReceipt size={20} />} color="violet" size="md" />
+        <MetricCard label="Оплаты продвижений" value={paidCount} icon={<IconReceipt size={20} />} color="violet" size="md" />
       </SimpleGrid>
 
       <Paper radius="md" p={{ base: "md", md: "lg" }} withBorder>

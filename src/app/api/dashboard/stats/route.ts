@@ -1,4 +1,4 @@
-import { publicationAccessEnabled } from "@/lib/publication-plans"
+import { ledgerScope, packageState, publicationAccessEnabled } from "@/lib/publication-plans"
 import { NextResponse } from "next/server"
 import { requireUser } from "@/lib/api-session-guard"
 import { prisma } from "@/lib/prisma"
@@ -21,6 +21,34 @@ export async function GET(request: Request) {
     const guard = await requireUser()
     if (guard.denied) return guard.denied
     const { session, userId } = guard
+    if (new URL(request.url).searchParams.get("scope") === "packages") {
+      const now = new Date()
+      const owner = { userId, scope: { in: [ledgerScope("kazan", "all"), ledgerScope("ufa", "all")] } }
+      const select = {
+        id: true, scope: true, plan: true, currency: true, amount: true,
+        createdAt: true, startsAt: true, expiresAt: true,
+      } as const
+      const [current, past, recent] = await prisma.$transaction([
+        prisma.publicationOrder.findMany({
+          where: { ...owner, startsAt: { not: null }, expiresAt: { gt: now } },
+          orderBy: { startsAt: "asc" }, select,
+        }),
+        prisma.publicationOrder.findMany({
+          where: { ...owner, startsAt: { not: null }, expiresAt: { lte: now } },
+          orderBy: { expiresAt: "desc" }, take: 10, select,
+        }),
+        prisma.publicationOrder.findMany({
+          where: { ...owner, startsAt: null, createdAt: { gte: new Date(now.getTime() - 72 * 3600000) } },
+          orderBy: { createdAt: "desc" }, take: 5, select,
+        }),
+      ])
+      const rows = [...current, ...recent, ...past].map(({ scope, ...order }) => ({
+        ...order,
+        city: scope === ledgerScope("ufa", "all") ? "ufa" : "kazan",
+        state: packageState(order.startsAt, order.expiresAt, now),
+      }))
+      return NextResponse.json(rows, { headers: { "Cache-Control": "private, no-store" } })
+    }
     if (new URL(request.url).searchParams.get("scope") === "promotion") {
       const listings = await prisma.listing.findMany({
         where: {

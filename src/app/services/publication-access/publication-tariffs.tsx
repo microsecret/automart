@@ -71,7 +71,7 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
       if (!response.ok) throw new Error("Лимиты временно недоступны")
       return response.json()
     },
-    { shouldRetryOnError: !order },
+    { shouldRetryOnError: !order, refreshInterval: current => !order && current?.site?.expiresAt ? 60000 : 0 },
   )
   const receipt = data?.order
   const plan = publicationPlan(receipt?.plan)
