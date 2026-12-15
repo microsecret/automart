@@ -4,14 +4,14 @@ import { campaignEvent } from "@/lib/campaign-event"
 import Script from "next/script"
 import { signIn, useSession } from "next-auth/react"
 import { useSearchParams } from "next/navigation"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import useSWR from "swr"
 import { Alert, Button, Container, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text, Title } from "@mantine/core"
-import { packageSize, PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, publicationCities, type PublicationCity } from "@/lib/publication-plans"
+import { packageSize, publicationPlan, PUBLICATION_ACCESS_PATH, PUBLICATION_PLANS, publicationCities, type PublicationCity } from "@/lib/publication-plans"
 import { useTelegramSession } from "@/lib/use-telegram-session"
 
 type Allowance = { periodRemaining?: number; remaining: number; retryAt: string | null; expiresAt: string | null }
-type Access = { linked: boolean; chat: Pick<Allowance, "remaining" | "retryAt"> | null; site: Allowance; order: { startsAt: string | null; expiresAt: string | null } | null }
+type Access = { linked: boolean; chat: Pick<Allowance, "remaining" | "retryAt"> | null; site: Allowance; canceled: boolean; order: { plan: string; amount: number; currency: string; startsAt: string | null; expiresAt: string | null } | null }
 type PlanId = keyof typeof PUBLICATION_PLANS
 const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short",
@@ -31,14 +31,27 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
     if (locked.current || busy || value === city) return
     const url = new URL(window.location.href)
     url.searchParams.set("city", value)
-    url.searchParams.delete("order")
+    url.searchParams.delete(orderKey)
+    url.searchParams.delete("plan")
     window.history.replaceState(null, "", url)
   }
 
   const { status, data: session } = useSession()
   const search = useSearchParams()
   const api = `/api/publication-access?city=${city}`
-  const [order, setOrder] = useState(search.get("order"))
+  const orderKey = embedded && !onCampaignBusy ? "publicationOrder" : "order"
+  const order = search.get(orderKey)
+  const reviewing = Boolean(enabled && order)
+  const [attempts, setAttempts] = useState(0)
+  function showOrder(id: string | null) {
+    const url = new URL(window.location.href)
+    if (id) {
+      url.searchParams.set(orderKey, id)
+      url.searchParams.set("city", city)
+    } else url.searchParams.delete(orderKey)
+    url.searchParams.delete("plan")
+    window.history.replaceState(null, "", url)
+  }
   const [busy, setBusy] = useState<PlanId | null>(null)
   const locked = useRef(false)
   function markBusy(plan: PlanId | null) {
@@ -51,18 +64,30 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
   const telegramSession = useTelegramSession()
   const withinTelegram = telegramSession || search.get("from") === "telegram"
   const checkoutAttempt = useRef<{ plan: PlanId; id: string } | null>(null)
-  const { data, mutate, error } = useSWR<Access>(
+  const { data, mutate, error, isValidating } = useSWR<Access>(
     enabled && status === "authenticated" ? [api, order, session?.user?.id] : null,
     async () => {
       const response = await fetch(api + (order ? `&order=${encodeURIComponent(order)}` : ""), { cache: "no-store" })
       if (!response.ok) throw new Error("Лимиты временно недоступны")
       return response.json()
     },
-    { refreshInterval: current => order && current?.order && !current.order.startsAt ? 8_000 : 0 },
+    { shouldRetryOnError: !order },
   )
+  const receipt = data?.order
+  const plan = publicationPlan(receipt?.plan)
+  const waiting = Boolean(reviewing && receipt && !receipt.startsAt && !data?.canceled)
+  useEffect(() => { setAttempts(0) }, [order, session?.user?.id])
+  useEffect(() => {
+    if (!waiting || isValidating || attempts >= 5) return
+    const timer = window.setTimeout(() => {
+      setAttempts(value => value + 1)
+      void mutate().catch(() => undefined)
+    }, 8000)
+    return () => window.clearTimeout(timer)
+  }, [waiting, isValidating, attempts, mutate, order])
 
   async function buy(plan: PlanId) {
-    if (busy || locked.current) return
+    if (reviewing || busy || locked.current) return
     if (onCampaignBusy) campaignEvent("package","services","click")
     setFailedPlan(plan)
     if (status !== "authenticated") {
@@ -93,8 +118,7 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
       if (withinTelegram && telegram?.openInvoice) {
         telegram.openInvoice(result.url, state => {
           if (state === "paid" || state === "pending") {
-            setOrder(result.order)
-            void mutate()
+            showOrder(result.order)
           }
           if (state === "failed") setFeedback("Telegram не подтвердил оплату. Можно повторить попытку.")
           markBusy(null)
@@ -113,27 +137,47 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
       {withinTelegram && <Script src="https://telegram.org/js/telegram-web-app.js" strategy="afterInteractive" />}
       <Stack gap="sm">
         <Group justify="space-between" gap="xs">
-          <Title order={embedded ? 2 : 1} fz="h2">Пакеты на 30 дней · {publicationCities[city].name}</Title>
-          <SegmentedControl color="#0b5059" size="md" value={city} onChange={selectCity}
-            disabled={Boolean(busy)} data={Object.entries(publicationCities).map(([value, item]) => ({ value, label: item.name }))} />
+          <Title order={embedded ? 2 : 1} fz="h2">{reviewing ? "Заказ пакета" : "Пакеты на 30 дней"} · {publicationCities[city].name}</Title>
+          {!reviewing && <SegmentedControl color="#0b5059" size="md" value={city} onChange={selectCity}
+            disabled={Boolean(busy)} data={Object.entries(publicationCities).map(([value, item]) => ({ value, label: item.name }))} />}
         </Group>
-        <Text>{onCampaignBusy ? "Один платёж за весь пакет." : "Общий лимит для чата Telegram, сайта и мини‑аппа."} Без автопродления.</Text>
+        {!reviewing && <Text>{onCampaignBusy ? "Один платёж за весь пакет." : "Общий лимит для чата Telegram, сайта и мини‑аппа."} Без автопродления.</Text>}
         {data?.site?.expiresAt && <Alert color="teal">
           Сегодня доступно {data.site.remaining} · Осталось в пакете {data.site.periodRemaining} · До {displayDate(data.site.expiresAt)}
         </Alert>}
-        {!onCampaignBusy && data && !data.linked && <Text size="sm">
+        {!reviewing && !onCampaignBusy && data && !data.linked && <Text size="sm">
           Для публикации в чате <a href="https://t.me/lewheelbot?start=link" target="_blank" rel="noopener noreferrer">привяжите Telegram</a>.
         </Text>}
-        {error && <Alert color="yellow">{error.message}</Alert>}
-        {order && data?.order && (
-          <Alert color={data.order.startsAt ? "teal" : "blue"}>
-            {data.order.startsAt
-              ? `Оплата подтверждена. Доступ ${displayDate(data.order.startsAt)} — ${displayDate(data.order.expiresAt!)}.`
-              : "Проверяем оплату. Доступ появится после подтверждения."}
-          </Alert>
-        )}
-        {order && data && !data.order && <Alert color="gray">Активной оплаты по этому заказу нет.</Alert>}
+        {reviewing && <Alert role="status" aria-live="polite"
+          color={receipt?.startsAt ? "teal" : error || data?.canceled ? "yellow" : "blue"}
+          title={receipt?.startsAt ? "Оплата подтверждена" : data?.canceled ? "Платёж отменён" : "Проверка оплаты"}>
+          <Stack gap="xs">
+            {receipt && <Text fw={600}>{receipt.amount} {receipt.currency === "XTR" ? "⭐" : "₽"}
+              {plan && ` · до ${packageSize(plan)} объявлений за 30 дней`}</Text>}
+            {status === "unauthenticated"
+              ? <Button onClick={() => void signIn(undefined, { callbackUrl: PUBLICATION_ACCESS_PATH + "?" +
+                  new URLSearchParams({ city, order: order!, ...(withinTelegram ? { from: "telegram" } : {}) }) })}>
+                  Войти и проверить оплату
+                </Button>
+              : receipt?.startsAt && receipt.expiresAt
+                ? <Text>Срок действия с {displayDate(receipt.startsAt)} по {displayDate(receipt.expiresAt)}.</Text>
+                : error ? <Text>Не удалось проверить заказ. Если вы уже оплатили пакет, не платите повторно.</Text>
+                : !data ? <Text>Запрашиваем статус заказа…</Text>
+                : data.canceled ? <Text>Пакет по этому заказу не активирован.</Text>
+                : !receipt ? <Text>Заказ не найден в этом аккаунте для выбранного города. Проверьте аккаунт и город.</Text>
+                : <Text>Подтверждение ещё не получено. Если деньги списаны, не платите повторно.
+                    {attempts < 5 ? " Статус обновится автоматически." : " Проверьте статус позже или обратитесь в поддержку."}</Text>}
+            <Group gap="xs">
+              {status === "authenticated" && !receipt?.startsAt && !data?.canceled &&
+                <Button loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>Проверить статус</Button>}
+              <Button variant="default" onClick={() => showOrder(null)}>К тарифам</Button>
+              {(error || attempts >= 5) && <Button component="a" href="/help/support" variant="subtle">Поддержка</Button>}
+            </Group>
+          </Stack>
+        </Alert>}
+        {!reviewing && error && <Alert color="yellow">{error.message}</Alert>}
         {!enabled && <Alert color="blue">Тарифы готовятся к запуску.</Alert>}
+        {!reviewing && <>
         <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
           {(Object.keys(PUBLICATION_PLANS) as PlanId[]).map(id => {
             const plan = PUBLICATION_PLANS[id]
@@ -165,6 +209,7 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
             {data?.chat && !data.chat.remaining && data.chat.retryAt && ` Чат — с ${displayDate(data.chat.retryAt)}.`}
             {data?.site && !data.site.remaining && data.site.retryAt && ` Сайт — с ${displayDate(data.site.retryAt)}.`}
           </Text>}
+        </>}
       </Stack>
     </Container>
   )

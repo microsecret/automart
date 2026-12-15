@@ -110,6 +110,16 @@ const REASONS: ReadonlyArray<{ match: RegExp; reason: SignInReason }> = [
 export function signInReason(callbackUrl: string | null | undefined): SignInReason {
   const callback = resolveSignInCallback(callbackUrl)
   if (!callback) return DEFAULT_REASON
+  const url = new URL(callback, DEFAULT_SITE_ORIGIN)
+  if (url.pathname === "/services/publication-access" || url.pathname === "/services/advertising") {
+    if (url.searchParams.get("order")) return {
+      title: "Проверьте оплату пакета", hint: "Войдите в аккаунт, с которого оформляли заказ.",
+    }
+    if (url.pathname === "/services/publication-access" || url.searchParams.get("offer") === "package") return {
+      title: "Войдите для покупки пакета", hint: "После входа вы сможете проверить тариф и перейти к оплате.",
+    }
+    return { title: "Продвижение объявления", hint: "Войдите, чтобы выбрать активное объявление и проверить стоимость." }
+  }
   const path = callback.split(/[?#]/, 1)[0]
   return REASONS.find((entry) => entry.match.test(path))?.reason || DEFAULT_REASON
 }

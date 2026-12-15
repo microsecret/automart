@@ -83,3 +83,12 @@ test("личный кабинет и сделки различаются", () =>
   assert.match(signInReason("/dashboard/deliveries").title, /сделок/i)
   assert.match(signInReason("/dashboard").title, /личный кабинет/i)
 })
+
+test("возврат из кассы отличается от выбора пакета и продвижения", () => {
+  const receipt = "/services/publication-access?city=ufa&order=abc"
+  assert.equal(resolveSignInCallback(encodeURIComponent(receipt)), receipt)
+  assert.equal(signInReason(receipt).title, "Проверьте оплату пакета")
+  assert.equal(signInReason("/services/advertising?offer=package&city=kazan&plan=chat3").title, "Войдите для покупки пакета")
+  assert.equal(signInReason("/services/advertising?tariff=chats_daily").title, "Продвижение объявления")
+  assert.equal(signInReason("https://example.org" + receipt).title, "Вход в аккаунт")
+})

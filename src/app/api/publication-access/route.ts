@@ -20,13 +20,14 @@ export async function GET(request: NextRequest) {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { telegramId: true } })
   const orderId = request.nextUrl.searchParams.get("order")
   let order = orderId ? await prisma.publicationOrder.findFirst({ where: { id: orderId, userId, scope: ledgerScope(city, "all") } }) : null
+  let canceled = false
   const config = yookassaConfig()
   if (order?.currency === "RUB" && !order.startsAt && order.paymentId && config) {
     try {
       const payment = await fetchYookassaPayment(config, order.paymentId)
       await reconcilePublicationYookassa(payment)
       if (payment.status === "succeeded") order = await prisma.publicationOrder.findUnique({ where: { id: order.id } })
-      if (payment.status === "canceled") order = null
+      if (payment.status === "canceled") canceled = true
     } catch (error) {
       console.error("Publication payment refresh:", error instanceof Error ? error.name : "UnknownError")
     }
@@ -36,7 +37,9 @@ export async function GET(request: NextRequest) {
   const chat = user.telegramId && !ledger
     ? await publicationAllowance(prisma, ledgerScope(city, "chat"), user.telegramId, now)
     : null
-  return NextResponse.json({ enabled: true, linked: Boolean(user.telegramId), site, chat: chat && { remaining: chat.remaining, retryAt: chat.retryAt }, order: order && { startsAt: order.startsAt, expiresAt: order.expiresAt } })
+  return NextResponse.json({ enabled: true, linked: Boolean(user.telegramId), site, chat: chat && { remaining: chat.remaining, retryAt: chat.retryAt }, canceled,
+    order: order && { plan: order.plan, amount: order.amount, currency: order.currency, startsAt: order.startsAt, expiresAt: order.expiresAt },
+  }, { headers: { "Cache-Control": "private, no-store" } })
 }
 
 export async function POST(request: NextRequest) {
