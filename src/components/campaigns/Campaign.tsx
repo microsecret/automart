@@ -22,8 +22,8 @@ export default function Campaign({ offer, placement }: { offer: Offer; placement
   const title = pack ? "Пакеты публикаций" : "Продвижение объявления"
   const price = pack ? PUBLICATION_PLANS.chat1.rub : rate.amountRub
   const days = pack ? PACKAGE_DAYS : rate.durationDays
-  const href = placement === "home" ? "/services/advertising#" + offer :
-    pack ? PUBLICATION_ACCESS_PATH : "/dashboard?tab=listings#dashboard-listings"
+  const href = placement === "home" ? "/services/advertising?offer=" + offer :
+    pack ? PUBLICATION_ACCESS_PATH : "/services/advertising?offer=promotion"
 
   useEffect(() => {
     const video = ref.current
@@ -116,14 +116,14 @@ export default function Campaign({ offer, placement }: { offer: Offer; placement
         </button>
       </div>}
     </div>
-    <div className={s.row}>
+    {placement !== "services" && <div className={s.row}>
       <div><strong>{title} · от {price} ₽ за {days} дней</strong>
         <p>{pack ? "Казань и Уфа. По 1, 3 или 5 объявлений в сутки, без автопродления." :
           "Для активного объявления. Повторная публикация каждые 24, 12 или 8 часов."}</p></div>
       <Link className={s.cta} href={href} prefetch={false} onClick={() => campaignEvent(offer, placement, "click")}>
         {placement === "home" ? "Сравнить услуги" : pack ? "Выбрать пакет" : "Выбрать объявление"} <IconArrowRight size={19} />
       </Link>
-    </div>
+    </div>}
   </section>
 }
 

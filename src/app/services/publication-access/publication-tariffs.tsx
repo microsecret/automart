@@ -1,5 +1,6 @@
 "use client"
 
+import { campaignEvent } from "@/lib/campaign-event"
 import Script from "next/script"
 import { signIn, useSession } from "next-auth/react"
 import { useSearchParams } from "next/navigation"
@@ -16,37 +17,44 @@ const displayDate = (value: string) => new Date(value).toLocaleString("ru-RU", {
   timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short",
 }) + " МСК"
 
-export default function PublicationTariffs({ cities, embedded = false }: { embedded?: boolean; cities: Record<PublicationCity, boolean> }) {
+export default function PublicationTariffs({ cities, embedded = false, onCampaignBusy }: { onCampaignBusy?: (value: boolean) => void; embedded?: boolean; cities: Record<PublicationCity, boolean> }) {
   const search = useSearchParams()
   const city = search.get("city") === "ufa" ? "ufa" : "kazan"
-  return <CityTariffs key={city} city={city} enabled={cities?.[city] ?? false} embedded={embedded} />
+  return <CityTariffs key={city} city={city} enabled={cities?.[city] ?? false} embedded={embedded} onCampaignBusy={onCampaignBusy} />
 }
 
-function CityTariffs({ city, enabled, embedded }: {
+function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
+  onCampaignBusy?: (value: boolean) => void
   city: PublicationCity; enabled: boolean; embedded: boolean
 }) {
   function selectCity(value: string) {
-    if (busy || value === city) return
+    if (locked.current || busy || value === city) return
     const url = new URL(window.location.href)
     url.searchParams.set("city", value)
     url.searchParams.delete("order")
     window.history.replaceState(null, "", url)
   }
 
-  const { status } = useSession()
+  const { status, data: session } = useSession()
   const search = useSearchParams()
   const api = `/api/publication-access?city=${city}`
   const [order, setOrder] = useState(search.get("order"))
   const [busy, setBusy] = useState<PlanId | null>(null)
+  const locked = useRef(false)
+  function markBusy(plan: PlanId | null) {
+    locked.current = Boolean(plan)
+    setBusy(plan)
+    onCampaignBusy?.(Boolean(plan))
+  }
   const [feedback, setFeedback] = useState("")
   const [failedPlan, setFailedPlan] = useState<PlanId | null>(null)
   const telegramSession = useTelegramSession()
   const withinTelegram = telegramSession || search.get("from") === "telegram"
   const checkoutAttempt = useRef<{ plan: PlanId; id: string } | null>(null)
   const { data, mutate, error } = useSWR<Access>(
-    enabled && status === "authenticated" ? `${api}${order ? `&order=${encodeURIComponent(order)}` : ""}` : null,
-    async url => {
-      const response = await fetch(url)
+    enabled && status === "authenticated" ? [api, order, session?.user?.id] : null,
+    async () => {
+      const response = await fetch(api + (order ? `&order=${encodeURIComponent(order)}` : ""), { cache: "no-store" })
       if (!response.ok) throw new Error("Лимиты временно недоступны")
       return response.json()
     },
@@ -54,10 +62,11 @@ function CityTariffs({ city, enabled, embedded }: {
   )
 
   async function buy(plan: PlanId) {
-    if (busy) return
+    if (busy || locked.current) return
+    if (onCampaignBusy) campaignEvent("package","services","click")
     setFailedPlan(plan)
     if (status !== "authenticated") {
-      void signIn(undefined, { callbackUrl: PUBLICATION_ACCESS_PATH + `?city=${city}` + (withinTelegram ? "&from=telegram" : "") })
+      void signIn(undefined, { callbackUrl: (onCampaignBusy ? "/services/advertising?offer=package&" : PUBLICATION_ACCESS_PATH + "?") + `city=${city}&plan=${plan}` + (withinTelegram ? "&from=telegram" : "") })
       return
     }
     const telegram = window.Telegram?.WebApp
@@ -68,7 +77,7 @@ function CityTariffs({ city, enabled, embedded }: {
     const id = checkoutAttempt.current?.plan === plan ? checkoutAttempt.current.id : crypto.randomUUID()
     checkoutAttempt.current = { plan, id }
     setFeedback("")
-    setBusy(plan)
+    markBusy(plan)
     try {
       const response = await fetch(api, {
         method: "POST",
@@ -88,13 +97,13 @@ function CityTariffs({ city, enabled, embedded }: {
             void mutate()
           }
           if (state === "failed") setFeedback("Telegram не подтвердил оплату. Можно повторить попытку.")
-          setBusy(null)
+          markBusy(null)
         })
         return
       }
       window.location.assign(result.url)
     } catch (e) {
-      setBusy(null)
+      markBusy(null)
       setFeedback(e instanceof Error ? e.message : "Оплата временно недоступна")
     }
   }
@@ -108,11 +117,11 @@ function CityTariffs({ city, enabled, embedded }: {
           <SegmentedControl color="#0b5059" size="md" value={city} onChange={selectCity}
             disabled={Boolean(busy)} data={Object.entries(publicationCities).map(([value, item]) => ({ value, label: item.name }))} />
         </Group>
-        <Text>Общий лимит для чата Telegram, сайта и мини‑аппа. Без автопродления.</Text>
+        <Text>{onCampaignBusy ? "Один платёж за весь пакет." : "Общий лимит для чата Telegram, сайта и мини‑аппа."} Без автопродления.</Text>
         {data?.site?.expiresAt && <Alert color="teal">
           Сегодня доступно {data.site.remaining} · Осталось в пакете {data.site.periodRemaining} · До {displayDate(data.site.expiresAt)}
         </Alert>}
-        {data && !data.linked && <Text size="sm">
+        {!onCampaignBusy && data && !data.linked && <Text size="sm">
           Для публикации в чате <a href="https://t.me/lewheelbot?start=link" target="_blank" rel="noopener noreferrer">привяжите Telegram</a>.
         </Text>}
         {error && <Alert color="yellow">{error.message}</Alert>}
@@ -131,6 +140,7 @@ function CityTariffs({ city, enabled, embedded }: {
             return (
               <Paper withBorder radius="md" key={id} p="md">
                 <Stack gap="xs">
+                  {search.get("plan") === id && <Text fw={700} c="teal">Ваш выбор</Text>}
                   <Group justify="space-between" gap={4} align="baseline">
                     <Title order={3} fz="lg">До {packageSize(plan)} объявлений</Title>
                     <Text size="sm" c="dimmed">{plan.limit} в сутки</Text>
@@ -150,6 +160,7 @@ function CityTariffs({ city, enabled, embedded }: {
         </Text>
         {data?.site?.expiresAt
           ? <Text size="sm">Новый пакет начнётся после текущего.</Text>
+          : onCampaignBusy ? <Text size="sm">Неиспользованные публикации на следующий день не переносятся.</Text>
           : <Text size="sm">Бесплатно раз в 30 дней — одно объявление в чате и одно на сайте или в мини‑аппе.
             {data?.chat && !data.chat.remaining && data.chat.retryAt && ` Чат — с ${displayDate(data.chat.retryAt)}.`}
             {data?.site && !data.site.remaining && data.site.retryAt && ` Сайт — с ${displayDate(data.site.retryAt)}.`}

@@ -21,6 +21,17 @@ export async function GET(request: Request) {
     const guard = await requireUser()
     if (guard.denied) return guard.denied
     const { session, userId } = guard
+    if (new URL(request.url).searchParams.get("scope") === "promotion") {
+      const listings = await prisma.listing.findMany({
+        where: {
+          userId, deletedAt: null, status: LISTING_STATUS.ACTIVE,
+          OR: [{ vehicleId: { not: null }, partId: null }, { partId: { not: null }, vehicleId: null }],
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, title: true, price: true },
+      })
+      return NextResponse.json(listings, { headers: { "Cache-Control": "private, no-store" } })
+    }
     const summaryOnly = new URL(request.url).searchParams.get("scope") === "summary"
     const promotionNow = new Date()
 

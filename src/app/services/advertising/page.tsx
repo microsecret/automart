@@ -1,6 +1,10 @@
-import Campaign, { AdvertiserContact } from "@/components/campaigns/Campaign"
+import AdvertisingDesk from "@/components/campaigns/AdvertisingDesk"
+import { publicationAccessEnabled } from "@/lib/publication-plans"
+import { AdvertiserContact } from "@/components/campaigns/Campaign"
 import s from "@/components/campaigns/campaign.module.css"
 import { buildSeoMetadata } from "@/lib/seo-metadata"
+
+export const dynamic = "force-dynamic"
 
 export const metadata = buildSeoMetadata({
   title:"Реклама на сайте LeWheel — продвижение и пакеты публикаций",
@@ -14,8 +18,7 @@ export default function AdvertisingPage() {
       <h1>Реклама на сайте</h1>
       <p>Продвигайте одну машину или публикуйте объявления каждый день.</p>
     </header>
-    <Campaign offer="promotion" placement="services" />
-    <Campaign offer="package" placement="services" />
+    <AdvertisingDesk cities={{ kazan: publicationAccessEnabled("kazan"), ufa: publicationAccessEnabled("ufa") }} />
     <section className={s.contact}>
       <div>
         <h2>Реклама для бизнеса</h2>
