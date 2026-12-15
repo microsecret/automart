@@ -1,5 +1,7 @@
 "use client"
 
+import { openPaymentSupport } from "@/lib/payment-support"
+
 import { campaignEvent } from "@/lib/campaign-event"
 import Script from "next/script"
 import { signIn, useSession } from "next-auth/react"
@@ -171,7 +173,7 @@ function CityTariffs({ city, enabled, embedded, onCampaignBusy }: {
               {status === "authenticated" && !receipt?.startsAt && !data?.canceled &&
                 <Button loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>Проверить статус</Button>}
               <Button variant="default" onClick={() => showOrder(null)}>К тарифам</Button>
-              {(error || attempts >= 5) && <Button component="a" href="/help/support" variant="subtle">Поддержка</Button>}
+              {order && status === "authenticated" && !receipt?.startsAt && !data?.canceled && (error || attempts >= 5 || (data && !receipt)) && <Button component="a" href="/help/support" onClick={event => openPaymentSupport(event, { kind: "package", orderId: order })} variant="subtle">Поддержка</Button>}
             </Group>
           </Stack>
         </Alert>}

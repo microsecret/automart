@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { paymentDraft } from "@/lib/payment-support"
 import Link from "next/link"
 import { campaignEvent } from "@/lib/campaign-event"
 import { useSession } from "next-auth/react"
@@ -19,6 +20,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Textarea,
   ThemeIcon,
   Tooltip,
 } from "@mantine/core"
@@ -84,6 +86,9 @@ export default function SupportChat() {
   const fromTelegram = useTelegramSession()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState("")
+  const [payment, setPayment] = useState<string | null>(null)
+  const draft = payment ?? text
+  const posting = useRef(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [contactOpen, setContactOpen] = useState(false)
@@ -92,7 +97,7 @@ export default function SupportChat() {
   const [phone, setPhone] = useState("")
   const scrollViewport = useRef<HTMLDivElement>(null)
   const { data: session } = useSession()
-  const chat = useSWR<SupportChatResponse>(open ? "/api/support/chat" : null, fetchJson, {
+  const chat = useSWR<SupportChatResponse>(open ? ["/api/support/chat", session?.user?.id ?? "guest"] : null, () => fetchJson<SupportChatResponse>("/api/support/chat"), {
     refreshInterval: open ? 5_000 : 0,
     revalidateOnFocus: true,
   })
@@ -102,11 +107,16 @@ export default function SupportChat() {
     requestAnimationFrame(() => {
       scrollViewport.current?.scrollTo({ top: scrollViewport.current.scrollHeight, behavior: "smooth" })
     })
-  }, [open, chat.data?.messages.length])
+  }, [open, chat.data?.messages.at(-1)?.id])
 
   useEffect(() => {
     const openSupport = (event: Event) => {
-      if (event instanceof CustomEvent && event.detail === "advertising") {
+      const template = event instanceof CustomEvent ? paymentDraft(event.detail) : null
+      if (template) {
+        event.preventDefault()
+        if (!posting.current) setPayment(template)
+      } else if (event instanceof CustomEvent && event.detail === "advertising") {
+        setPayment(null)
         event.preventDefault()
         setText(current => current || "Здравствуйте! Хочу обсудить рекламу на LeWheel. ")
       }
@@ -117,6 +127,8 @@ export default function SupportChat() {
   }, [])
 
   const post = async (payload: Record<string, unknown>) => {
+    if (posting.current) return false
+    posting.current = true
     setSending(true)
     setError(null)
     try {
@@ -131,17 +143,20 @@ export default function SupportChat() {
       setError(getApiClientErrorMessage(requestError, "Не удалось сохранить сообщение"))
       return false
     } finally {
+      posting.current = false
       setSending(false)
     }
   }
 
-  const send = async (message = text) => {
-    const content = message.trim()
+  const send = async (message?: string) => {
+    const content = (message ?? draft).trim()
     if (!content || sending) return
-    if (message === text) setText("")
-    const sent = await post({ action: "MESSAGE", message: content })
+    const sent = await post({ action: "MESSAGE", message: content, requestOperator: payment !== null && message === undefined })
     if (sent && content.startsWith("Здравствуйте! Хочу обсудить рекламу на LeWheel.")) campaignEvent("advertiser", "services", "message")
-    if (!sent && message === text) setText(content)
+    if (sent && message === undefined) {
+      if (payment !== null) setPayment(null)
+      else setText(current => current === text ? "" : current)
+    }
   }
 
   const saveContact = async () => {
@@ -176,7 +191,7 @@ export default function SupportChat() {
 
       {open && (
         <Box className="support-chat__panel" pos="fixed" bottom={20} right={20} style={{ zIndex: 500, width: 390, maxWidth: "calc(100vw - 40px)" }}>
-          <Paper radius="xl" withBorder shadow="xl" style={{ overflow: "hidden" }}>
+          <Paper radius="xl" withBorder shadow="xl" style={{ overflow: "auto", maxHeight: "calc(100dvh - 106px)" }}>
             <Group justify="space-between" p="md" bg="indigo.9">
               <Group gap="sm" wrap="nowrap">
                 <ThemeIcon variant="white" color="indigo" size={38} radius="xl"><IconHeadset size={20} /></ThemeIcon>
@@ -191,7 +206,7 @@ export default function SupportChat() {
               <ActionIcon variant="subtle" color="gray" onClick={() => setOpen(false)} aria-label="Закрыть чат"><IconX size={18} color="white" /></ActionIcon>
             </Group>
 
-            <ScrollArea h={360} viewportRef={scrollViewport} type="auto" bg="gray.0">
+            <ScrollArea h={payment === null ? "clamp(100px, 100dvh - 390px, 360px)" : "clamp(80px, 100dvh - 490px, 280px)"} viewportRef={scrollViewport} type="auto" bg="gray.0">
               <Stack gap="sm" p="sm">
                 {chat.isLoading ? (
                   <Stack align="center" py="xl"><Loader size="sm" /><Text size="xs" c="dimmed">Загружаем обращение…</Text></Stack>
@@ -256,7 +271,7 @@ export default function SupportChat() {
                   })
                 )}
 
-                {quickReplies.length > 0 && ticket?.mode !== "OPERATOR" && ticket?.status !== "CLOSED" && (
+                {payment === null && quickReplies.length > 0 && ticket?.mode !== "OPERATOR" && ticket?.status !== "CLOSED" && (
                   <Group gap={6}>
                     {quickReplies.map((reply) => (
                       <Button key={reply} size="compact-xs" variant="white" color="indigo" radius="xl" onClick={() => void send(reply)} disabled={sending}>{reply}</Button>
@@ -292,26 +307,30 @@ export default function SupportChat() {
               )}
 
               <Divider mb="sm" />
+              {payment !== null && <Group justify="space-between" mb={4}>
+                <Text size="xs" fw={700}>Черновик для оператора</Text>
+                <Button size="compact-xs" variant="subtle" disabled={sending} onClick={() => setPayment(null)}>Отменить</Button>
+              </Group>}
               <Group gap="xs" wrap="nowrap" align="flex-end">
-                <TextInput
-                  value={text}
-                  onChange={(event) => setText(event.currentTarget.value)}
+                <Textarea autosize minRows={1} maxRows={5} aria-label="Сообщение в поддержку"
+                  value={draft} readOnly={sending}
+                  onChange={event => payment === null ? setText(event.currentTarget.value) : setPayment(event.currentTarget.value)}
                   placeholder={ticket?.status === "CLOSED" ? "Новое сообщение откроет обращение" : "Напишите вопрос…"}
                   size="sm"
                   radius="lg"
                   style={{ flex: 1 }}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault()
                       void send()
                     }
                   }}
                 />
-                <ActionIcon color="indigo" variant="filled" size={36} onClick={() => void send()} loading={sending} disabled={!text.trim()} aria-label="Отправить"><IconSend size={16} /></ActionIcon>
+                <ActionIcon color="indigo" variant="filled" size={36} onClick={() => void send()} loading={sending} disabled={!draft.trim()} aria-label="Отправить"><IconSend size={16} /></ActionIcon>
               </Group>
 
               <Group justify="space-between" mt="xs" gap="xs">
-                <Button size="compact-xs" variant="subtle" color="orange" leftSection={<IconHeadset size={13} />} disabled={ticket?.mode === "OPERATOR" || sending} onClick={() => void post({ action: "REQUEST_OPERATOR" })}>
+                <Button size="compact-xs" variant="subtle" color="orange" leftSection={<IconHeadset size={13} />} disabled={payment !== null || ticket?.mode === "OPERATOR" || sending} onClick={() => void post({ action: "REQUEST_OPERATOR" })}>
                   Позвать оператора
                 </Button>
                 {ticket && ticket.status !== "CLOSED" && (

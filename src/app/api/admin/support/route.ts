@@ -48,6 +48,7 @@ export async function GET(request: NextRequest) {
         ? {
             OR: [
               { subject: { contains: query } },
+              { messages: { some: { authorType: { in: ["USER", "GUEST"] }, content: { contains: query } } } },
               { guestName: { contains: query } },
               { guestEmail: { contains: query } },
               { guestPhone: { contains: query } },

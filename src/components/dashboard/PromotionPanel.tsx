@@ -1,5 +1,7 @@
 "use client"
 
+import { openPaymentSupport } from "@/lib/payment-support"
+
 import { useEffect, useRef, useState } from "react"
 import { checkPromotionOrder } from "@/lib/check-promotion-order"
 import Link from "next/link"
@@ -109,7 +111,7 @@ function CheckPayment({ order, refresh }: { order: PromotionOrder; refresh: () =
     <Button loading={checking} variant="light" color="teal" size="sm" onClick={check}>Проверить оплату</Button>
     {result && <Text role="status" size="sm">{paymentMessages[result]}</Text>}
     {result === "sign_in" && <Link href="/auth/signin?callbackUrl=%2Fdashboard%3Ftab%3Dpayments">Войти в кабинет</Link>}
-    {(result === "unknown" || result === "review_required" || result === "stale") && <Link href="/help/support">Написать в поддержку</Link>}
+    {(result && result !== "activated" && result !== "canceled" && result !== "sign_in") && <Link href="/help/support" onClick={event => openPaymentSupport(event, { kind: "promotion", orderId: order.id })}>Написать в поддержку</Link>}
   </Stack>
 }
 
@@ -167,7 +169,7 @@ export default function PromotionPanel({ children, spentRub, activePromotions, p
                   </Group>
                   {order.status === "PENDING" && <CheckPayment order={order} refresh={refresh} />}
                   {order.status === "REVIEW_REQUIRED" && (
-                    <Button component={Link} href="/help/support" mt="xs" variant="light" color="teal" size="sm">Написать в поддержку</Button>
+                    <Button component={Link} href="/help/support" onClick={event => openPaymentSupport(event, { kind: "promotion", orderId: order.id })} mt="xs" variant="light" color="teal" size="sm">Написать в поддержку</Button>
                   )}
                 </Paper>
               )

@@ -240,7 +240,7 @@ export default function AdminSupportPage() {
             <Group align="end" grow>
               <TextInput
                 label="Поиск обращений"
-                placeholder="Имя, email, телефон или тема"
+                placeholder="Заказ, сообщение или контакт"
                 leftSection={<IconSearch size={16} />}
                 value={query}
                 onChange={(event) => setQuery(event.currentTarget.value)}

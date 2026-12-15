@@ -1,4 +1,6 @@
 "use client"
+
+import { openPaymentSupport } from "@/lib/payment-support"
 export const dynamic = "force-dynamic"
 import { useEffect, useRef, useState } from "react"
 import { useParams } from "next/navigation"
@@ -194,6 +196,12 @@ export default function PromotePage() {
                     : "Ждём подтверждение кассы. Статус можно проверить в разделе «Оплаты»."}
               </Text>
             </Group>
+            {orderId && ["pending", "unknown", "review_required"].includes(checkState) && (
+              <Button component="a" href="/help/support" variant="light" color="teal" mt="xs"
+                onClick={event => openPaymentSupport(event, { kind: "promotion", orderId })}>
+                Написать в поддержку
+              </Button>
+            )}
             {checkState === "sign_in" && (
               <Button component="a" href={`/auth/signin?callbackUrl=${encodeURIComponent(`/listings/${id}/promote?${new URLSearchParams({ payment: "success", ...(orderId ? { order: orderId } : {}) })}`)}`} mt="xs" size="compact-sm" variant="light" color="teal">
                 Войти и проверить оплату

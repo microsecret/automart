@@ -46,7 +46,7 @@ async function buildVisitorPayload(ticketId: string, platform: SupportPlatform =
   const ticket = await prisma.supportTicket.findUniqueOrThrow({
     where: { id: ticketId },
     include: {
-      messages: { orderBy: { createdAt: "asc" }, take: 200 },
+      messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 200 },
       assignedTo: { select: { name: true } },
       /* Имя нужно для приветствия: обращаться по имени человека,
          который вошёл, вежливее, чем «здравствуйте». */
@@ -65,7 +65,7 @@ async function buildVisitorPayload(ticketId: string, platform: SupportPlatform =
       createdAt: ticket.createdAt.toISOString(),
       updatedAt: ticket.updatedAt.toISOString(),
     },
-    messages: ticket.messages.map(serializeMessage),
+    messages: ticket.messages.reverse().map(serializeMessage),
     /* Подсказки под платформу: в приложении спрашивают про вход и
        страницы, на телефоне — про фотографии, на десктопе — про подачу
        объявления. */
@@ -229,7 +229,7 @@ export async function POST(request: NextRequest) {
         })
       })
     } else {
-      const wantsOperator = requestsHumanOperator(message)
+      const wantsOperator = body.requestOperator === true || requestsHumanOperator(message)
       const shouldUseAssistant = ticket.mode !== "OPERATOR" && !wantsOperator
 
       await prisma.$transaction(async (tx) => {
@@ -251,17 +251,18 @@ export async function POST(request: NextRequest) {
             content: message,
           },
         })
+        if (wantsOperator) {
+          await tx.supportMessage.create({
+            data: {
+              ticketId: ticket.id,
+              authorType: "SYSTEM",
+              content: "Передал вопрос оператору. Он увидит историю диалога и ответит здесь.",
+            },
+          })
+        }
       })
 
-      if (wantsOperator) {
-        await prisma.supportMessage.create({
-          data: {
-            ticketId: ticket.id,
-            authorType: "SYSTEM",
-            content: "Передал вопрос оператору. Он увидит историю диалога и ответит здесь.",
-          },
-        })
-      } else if (shouldUseAssistant) {
+      if (shouldUseAssistant) {
         const knowledge = await buildSupportKnowledgeAnswer(message)
         await prisma.$transaction([
           prisma.supportMessage.create({
