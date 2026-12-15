@@ -28,6 +28,7 @@ function Promotion() {
   const [rate,setRate] = useState(() => CHAT_PROMOTION_OPTIONS.find(t=>t.id===params.get("tariff")) ?? CHAT_PROMOTION_OPTIONS[0])
   const [selected,setSelected] = useState("")
   const listing = data?.find(item=>item.id===selected) ?? (!selected && data?.length===1 ? data[0] : undefined)
+  const count = rate.durationDays * rate.postsPerDay
   const back = "/services/advertising?tariff=" + rate.id + (params.get("from")==="telegram" ? "&from=telegram" : "")
   const href = status === "unauthenticated" ? "/auth/signin?callbackUrl=" + encodeURIComponent(back)
     : listing ? "/listings/" + encodeURIComponent(listing.id) + "/promote?tariff=" + rate.id : null
@@ -48,7 +49,7 @@ function Promotion() {
           <small>Каждые {24/item.postsPerDay} {item.postsPerDay===1 ? "часа" : "часов"}</small>
         </button>)}
     </div>
-    <p aria-live="polite">За {rate.durationDays} дней — до {rate.durationDays * rate.postsPerDay} публикаций за {rate.amountRub} ₽.</p>
+    <p aria-live="polite">За {rate.durationDays} дней — до {count} {count % 10 === 1 && count % 100 !== 11 ? "публикации" : "публикаций"} за {rate.amountRub} ₽.</p>
     <div className={s.purchase}>
       {status==="loading" || (user && !data && !error) ? <span role="status">Загружаем объявления…</span>
         : error && user ? <button className={s.cta} type="button" onClick={()=>void mutate()}>Загрузить объявления ещё раз</button>
