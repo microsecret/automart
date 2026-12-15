@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import useSWR, { useSWRConfig } from "swr"
 import {
@@ -47,7 +47,7 @@ import { SUPPORT_PLATFORM_SHORT } from "@/lib/support-platform"
 import { fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
 import { AsyncErrorState } from "@/components/ui/AsyncStates"
 import { formatAdminDateTimeShort } from "@/lib/admin-datetime"
-import { supportUnreadUrl } from "@/lib/support-inbox"
+import { hasUnreadSupport, supportUnreadUrl } from "@/lib/support-inbox"
 
 type TicketListItem = {
   id: string
@@ -93,7 +93,7 @@ type TicketDetail = TicketListItem & {
   messages: TicketMessage[]
 }
 
-type TicketDetailResponse = { ticket: TicketDetail; markedRead?: boolean }
+type TicketDetailResponse = { ticket: TicketDetail }
 
 const STATUS_OPTIONS = [
   { value: "ALL", label: "Все" },
@@ -151,7 +151,10 @@ export default function AdminSupportPage() {
   const [query, setQuery] = useState("")
   const [debouncedQuery] = useDebouncedValue(query, 350)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [reply, setReply] = useState("")
+  const [drafts, setDrafts] = useState<Record<string, { text: string; snapshot: string }>>({})
+  const draft = selectedId ? drafts[selectedId] : undefined
+  const reply = draft?.text ?? ""
+  const viewport = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState(false)
 
   const setStatus = (value: string | null) => {
@@ -172,13 +175,10 @@ export default function AdminSupportPage() {
   const list = useSWR<TicketListResponse>(listUrl, fetchJson, { refreshInterval: 8_000 })
   const detail = useSWR<TicketDetailResponse>(selectedId ? `/api/admin/support/${selectedId}` : null, fetchJson, {
     refreshInterval: 4_000,
-    onSuccess: (data) => {
-      if (data.markedRead) void Promise.all([list.mutate(), mutate(supportUnreadUrl)])
-    },
   })
 
   const runAction = async (action: string, extra: Record<string, unknown> = {}) => {
-    if (!selectedId) return
+    if (!selectedId || saving) return
     setSaving(true)
     try {
       await fetchJson(`/api/admin/support/${selectedId}`, {
@@ -186,8 +186,13 @@ export default function AdminSupportPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, ...extra }),
       })
-      await Promise.all([detail.mutate(), list.mutate(), mutate(supportUnreadUrl)])
+      if (action === "MARK_READ" && draft && typeof extra.lastMessageAt === "string") {
+        const snapshot = extra.lastMessageAt
+        setDrafts(current => ({ ...current, [selectedId]: { ...current[selectedId], snapshot } }))
+      }
+      await Promise.allSettled([detail.mutate(), list.mutate(), mutate(supportUnreadUrl)])
     } catch (error) {
+      void detail.mutate().catch(() => undefined)
       notifications.show({ color: "red", title: "Действие не выполнено", message: getApiClientErrorMessage(error, "Не удалось обновить обращение") })
     } finally {
       setSaving(false)
@@ -195,17 +200,22 @@ export default function AdminSupportPage() {
   }
 
   const sendReply = async () => {
-    if (!selectedId || !reply.trim()) return
+    if (!selectedId || !reply.trim() || saving || !draft || draft.snapshot !== ticket?.lastMessageAt) return
     setSaving(true)
     try {
       await fetchJson(`/api/admin/support/${selectedId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: reply.trim() }),
+        body: JSON.stringify({ message: reply.trim(), lastMessageAt: draft.snapshot }),
       })
-      setReply("")
-      await Promise.all([detail.mutate(), list.mutate(), mutate(supportUnreadUrl)])
+      setDrafts(current => {
+        const next = { ...current }
+        delete next[selectedId]
+        return next
+      })
+      await Promise.allSettled([detail.mutate(), list.mutate(), mutate(supportUnreadUrl)])
     } catch (error) {
+      void detail.mutate().catch(() => undefined)
       notifications.show({ color: "red", title: "Ответ не отправлен", message: getApiClientErrorMessage(error, "Не удалось отправить ответ") })
     } finally {
       setSaving(false)
@@ -213,6 +223,7 @@ export default function AdminSupportPage() {
   }
 
   const ticket = detail.data?.ticket
+  const changed = Boolean(ticket && draft && draft.snapshot !== ticket.lastMessageAt)
   const counters = list.data?.counters
 
   return (
@@ -264,12 +275,12 @@ export default function AdminSupportPage() {
                     {list.data.tickets.map((item, index) => {
                       const statusMeta = STATUS_META[item.status] || STATUS_META.OPEN
                       const priorityMeta = PRIORITY_META[item.priority] || PRIORITY_META.NORMAL
-                      const isUnread = item.status !== "CLOSED" && item.messagesCount > 0 &&
-                        (!item.lastReadByStaffAt || new Date(item.lastMessageAt) > new Date(item.lastReadByStaffAt))
+                      const isUnread = hasUnreadSupport(item.status, item.messagesCount, item.lastMessageAt, item.lastReadByStaffAt)
                       return (
                         <UnstyledButton
                           key={item.id}
                           onClick={() => setSelectedId(item.id)}
+                          disabled={saving}
                           bg={selectedId === item.id ? "var(--mantine-color-indigo-light)" : undefined}
                           p="md"
                           style={{ borderBottom: index < list.data!.tickets.length - 1 ? "1px solid var(--mantine-color-gray-2)" : undefined }}
@@ -328,7 +339,7 @@ export default function AdminSupportPage() {
               ) : detail.isLoading ? (
                 <Center h="100%"><Loader /></Center>
               ) : detail.error || !ticket ? (
-                <AsyncErrorState title="Не удалось загрузить диалог" onRetry={() => void detail.mutate()} />
+                <AsyncErrorState title="Не удалось загрузить диалог" onRetry={() => void detail.mutate().catch(() => undefined)} />
               ) : (
                 <Stack h="100%" gap="sm">
                   <Group justify="space-between" align="flex-start" wrap="wrap">
@@ -348,7 +359,7 @@ export default function AdminSupportPage() {
                         value={ticket.priority}
                         onChange={(value) => value && void runAction("SET_PRIORITY", { priority: value })}
                       />
-                      <Tooltip label="Обновить"><ActionIcon variant="light" size="lg" aria-label="Обновить переписку по обращению" onClick={() => void detail.mutate()}><IconRefresh size={17} /></ActionIcon></Tooltip>
+                      <Tooltip label="Обновить"><ActionIcon variant="light" size="lg" aria-label="Обновить переписку по обращению" onClick={() => void detail.mutate().catch(() => undefined)}><IconRefresh size={17} /></ActionIcon></Tooltip>
                     </Group>
                   </Group>
 
@@ -365,7 +376,8 @@ export default function AdminSupportPage() {
                   </Group>
                   <Divider />
 
-                  <ScrollArea style={{ flex: 1 }} type="auto" offsetScrollbars>
+                  <ScrollArea key={ticket.id} viewportRef={viewport}
+                    h={{ base: "clamp(200px, 44dvh, 460px)", lg: "auto" }} flex={{ base: "0 0 auto", lg: 1 }} style={{ minHeight: 0 }} type="auto" offsetScrollbars>
                     <Stack gap="sm" pr="xs">
                       {ticket.messages.map((message) => {
                         const staff = message.authorType === "OPERATOR" || message.authorType === "AI"
@@ -390,6 +402,16 @@ export default function AdminSupportPage() {
                     </Stack>
                   </ScrollArea>
 
+                  {ticket.status !== "CLOSED" && (changed || hasUnreadSupport(ticket.status, ticket.messages.length, ticket.lastMessageAt, ticket.lastReadByStaffAt)) && (
+                    <Group justify="space-between" gap="xs">
+                      <Text size="sm" fw={600} c="orange.8">{changed ? "Диалог обновился. Проверьте ответ перед отправкой." : "Есть непрочитанные сообщения"}</Text>
+                      <Button variant="subtle" size="xs" onClick={() => viewport.current?.scrollTo({ top: viewport.current.scrollHeight })}>К последнему</Button>
+                      <Button size="xs" color="teal" variant="light" loading={saving}
+                        onClick={() => void runAction("MARK_READ", { lastMessageAt: ticket.lastMessageAt })}>
+                        Прочитано
+                      </Button>
+                    </Group>
+                  )}
                   {ticket.status === "CLOSED" ? (
                     <Alert color="gray" title="Обращение закрыто">Откройте его снова, чтобы продолжить переписку.</Alert>
                   ) : (
@@ -406,12 +428,21 @@ export default function AdminSupportPage() {
                         label="Ответ пользователю"
                         placeholder="Напишите понятный пошаговый ответ…"
                         value={reply}
-                        onChange={(event) => setReply(event.currentTarget.value)}
+                        readOnly={saving}
+                        onChange={event => {
+                          const text = event.currentTarget.value
+                          setDrafts(current => {
+                            const next = { ...current }
+                            if (text) next[ticket.id] = { text, snapshot: current[ticket.id]?.snapshot ?? ticket.lastMessageAt }
+                            else delete next[ticket.id]
+                            return next
+                          })
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void sendReply()
                         }}
                       />
-                      <Button h={54} leftSection={<IconSend size={17} />} loading={saving} disabled={!reply.trim()} onClick={() => void sendReply()}>Отправить</Button>
+                      <Button h={54} leftSection={<IconSend size={17} />} loading={saving} disabled={!reply.trim() || changed} onClick={() => void sendReply()}>Отправить</Button>
                     </Group>
                   )}
                 </Stack>

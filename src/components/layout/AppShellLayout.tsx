@@ -21,6 +21,8 @@ import { useTelegramSession } from "@/lib/use-telegram-session"
 
    ssr: false — чат целиком клиентский, на сервере отрисовывать нечего. */
 const SupportChat = dynamic(() => import("@/components/support/SupportChat"), { ssr: false })
+import { useSupportUnread } from "@/lib/use-support-unread"
+import { supportUnreadHref } from "@/lib/support-inbox"
 import { fetchJson } from "@/lib/api-client"
 import {
   AUCTION_COUNTRY_NAVIGATION,
@@ -825,6 +827,7 @@ function AuthenticatedAccountPanel({ pathname, dashboardTab, session, roleLabel,
   isModerator: boolean
 }) {
   const { data } = useSWR<AccountSummary>("/api/dashboard/stats?scope=summary", fetchJson, { revalidateOnFocus: false, dedupingInterval: 20_000 })
+  const supportCount = useSupportUnread(isAdmin)
   const summary = data?.stats
   const workflow = data?.workflow
   const hasAttention = Boolean((workflow?.needsAttention || 0) + (workflow?.pendingModeration || 0) + (summary?.activeDeliveries || 0))
@@ -902,6 +905,7 @@ function AuthenticatedAccountPanel({ pathname, dashboardTab, session, roleLabel,
         <NavLink component={Link} href={ACCOUNT_NAVIGATION.messages.href} label={ACCOUNT_NAVIGATION.messages.label} leftSection={<NavigationArtwork kind="messages" />} rightSection={<AccountCounter value={summary?.unreadMessages || 0} urgent />} active={pathname.startsWith("/messages")} color="indigo" variant="subtle" className="market-side-account__link" />
         <NavLink component={Link} href="/notifications" prefetch={false} label="Уведомления" leftSection={<NavigationArtwork kind="bell" />} rightSection={<AccountCounter value={summary?.unreadNotifications || 0} urgent />} active={pathname.startsWith("/notifications")} color="indigo" variant="subtle" className="market-side-account__link" />
         <NavLink component={Link} href={ACCOUNT_NAVIGATION.profile.href} label={ACCOUNT_NAVIGATION.profile.label} leftSection={<NavigationArtwork kind="settings" />} active={pathname === "/dashboard" && dashboardTab === "profile"} color="indigo" variant="subtle" className="market-side-account__link market-side-account__link--profile" />
+        {supportCount > 0 && <NavLink component={Link} href={supportUnreadHref} prefetch={false} label="Новые обращения" leftSection={<NavigationArtwork kind="support" />} rightSection={<AccountCounter value={supportCount} urgent />} color="orange" variant="subtle" className="market-side-account__link" />}
         {isAdmin && <NavLink component={Link} href="/admin" prefetch={false} label="Админ-панель" leftSection={<NavigationArtwork kind="settings" />} active={pathname.startsWith("/admin")} color="indigo" variant="subtle" className="market-side-account__link" />}
         {isModerator && <NavLink component={Link} href="/moderation" prefetch={false} label="Модерация" leftSection={<NavigationArtwork kind="auctions" />} active={pathname.startsWith("/moderation")} color="indigo" variant="subtle" className="market-side-account__link" />}
         {/* Партнёрский блок — последним в кабинете.

@@ -1,8 +1,11 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { useSupportUnread } from "@/lib/use-support-unread"
+import { supportUnreadHref } from "@/lib/support-inbox"
 import { paymentDraft } from "@/lib/payment-support"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { campaignEvent } from "@/lib/campaign-event"
 import { useSession } from "next-auth/react"
 import useSWR from "swr"
@@ -97,6 +100,8 @@ export default function SupportChat() {
   const [phone, setPhone] = useState("")
   const scrollViewport = useRef<HTMLDivElement>(null)
   const { data: session } = useSession()
+  const pathname = usePathname()
+  const unread = useSupportUnread(session?.user?.role === "ADMIN" && !pathname?.startsWith("/admin"))
   const chat = useSWR<SupportChatResponse>(open ? ["/api/support/chat", session?.user?.id ?? "guest"] : null, () => fetchJson<SupportChatResponse>("/api/support/chat"), {
     refreshInterval: open ? 5_000 : 0,
     revalidateOnFocus: true,
@@ -172,6 +177,14 @@ export default function SupportChat() {
   return (
     <>
       <Box className="support-chat__launcher" pos="fixed" bottom={20} right={20} style={{ zIndex: 500 }}>
+        {!open && unread > 0 && (
+          <Button component={Link} href={supportUnreadHref} prefetch={false}
+            aria-label={`Непрочитанных обращений в поддержку: ${unread}`}
+            color="orange" autoContrast size="xs" radius="xl"
+            style={{ position: "absolute", right: "100%", marginRight: 8, top: "50%", transform: "translateY(-50%)" }}>
+            Поддержка · {unread > 99 ? "99+" : unread}
+          </Button>
+        )}
         {!open && (
           <Tooltip label="Задать вопрос" position="left">
             <ActionIcon

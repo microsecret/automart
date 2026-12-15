@@ -343,7 +343,7 @@ async function run() {
   record("operator can take ownership of a guest conversation", takenTicket?.ticket?.assignedToId === administrator.id && takenTicket?.ticket?.status === "IN_PROGRESS", takenTicket?.ticket?.status || "missing")
   const operatorReply = await expect(`/api/admin/support/${guestSupport.ticket.id}`, adminCookie, 200, {
     method: "POST",
-    body: JSON.stringify({ message: "Оператор подключился. Помогу пройти регистрацию по шагам." }),
+    body: JSON.stringify({ lastMessageAt: takenTicket.ticket.lastMessageAt, message: "Оператор подключился. Помогу пройти регистрацию по шагам." }),
   })
   record("operator reply is persisted in the shared transcript", operatorReply?.ticket?.messages?.some((message) => message.authorType === "OPERATOR"), `${operatorReply?.ticket?.messages?.length ?? 0} messages`)
   const guestTranscript = await expect("/api/support/chat", guestSupportCookie, 200)

@@ -1,3 +1,4 @@
+import { isCurrentSupportSnapshot } from "@/lib/support-inbox"
 import { getServerSession } from "next-auth"
 import { NextRequest, NextResponse } from "next/server"
 import type { Prisma } from "@prisma/client"
@@ -8,6 +9,10 @@ import { isSupportPriority } from "@/lib/support-workspace"
 import { adminAuditValueLabel, recordAdminAudit } from "@/lib/admin-audit"
 
 export const dynamic = "force-dynamic"
+
+function changed() {
+  return NextResponse.json({ error: "Диалог обновился. Прочитайте новые сообщения." }, { status: 409 })
+}
 
 async function requireSupportManager() {
   const session = await getServerSession(authOptions)
@@ -36,12 +41,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
     const ticket = await loadTicket(id)
     if (!ticket) return NextResponse.json({ error: "Обращение не найдено" }, { status: 404 })
 
-    // Advance only to the loaded snapshot. A message arriving afterwards stays unread.
-    const read = await prisma.supportTicket.updateMany({
-      where: { id, OR: [{ lastReadByStaffAt: null }, { lastReadByStaffAt: { lt: ticket.lastMessageAt } }] },
-      data: { lastReadByStaffAt: ticket.lastMessageAt },
-    })
-    return NextResponse.json({ ticket, markedRead: read.count > 0 }, { headers: { "Cache-Control": "private, no-store" } })
+    return NextResponse.json({ ticket }, { headers: { "Cache-Control": "private, no-store" } })
   } catch (error) {
     console.error("Admin support detail error:", error)
     return NextResponse.json({ error: "Не удалось загрузить обращение" }, { status: 500 })
@@ -60,6 +60,14 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (!existing) return NextResponse.json({ error: "Обращение не найдено" }, { status: 404 })
     const body = await request.json().catch(() => null)
     const action = typeof body?.action === "string" ? body.action.toUpperCase() : ""
+    if (action === "MARK_READ") {
+      if (!isCurrentSupportSnapshot(body.lastMessageAt, existing.lastMessageAt)) return changed()
+      const read = await prisma.supportTicket.updateMany({
+        where: { id, lastMessageAt: existing.lastMessageAt },
+        data: { lastReadByStaffAt: existing.lastMessageAt },
+      })
+      return read.count ? NextResponse.json({ ok: true }) : changed()
+    }
     let systemText = ""
     let data: Prisma.SupportTicketUncheckedUpdateInput = {}
 
@@ -125,25 +133,26 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const content = typeof body?.message === "string" ? body.message.trim() : ""
     if (!content) return NextResponse.json({ error: "Введите ответ" }, { status: 400 })
     if (content.length > 4_000) return NextResponse.json({ error: "Ответ не должен превышать 4000 символов" }, { status: 400 })
-    const exists = await prisma.supportTicket.findUnique({ where: { id }, select: { id: true } })
-    if (!exists) return NextResponse.json({ error: "Обращение не найдено" }, { status: 404 })
+    const latest = await prisma.supportTicket.findUnique({ where: { id }, select: { lastMessageAt: true } })
+    if (!latest) return NextResponse.json({ error: "Обращение не найдено" }, { status: 404 })
+    if (!isCurrentSupportSnapshot(body.lastMessageAt, latest.lastMessageAt)) return changed()
 
-    await prisma.$transaction([
-      prisma.supportMessage.create({
-        data: { ticketId: id, authorType: "OPERATOR", authorUserId: operatorId, content },
-      }),
-      prisma.supportTicket.update({
-        where: { id },
+    const sent = await prisma.$transaction(async tx => {
+      const now = new Date()
+      const updated = await tx.supportTicket.updateMany({
+        where: { id, lastMessageAt: latest.lastMessageAt, status: { not: "CLOSED" } },
         data: {
-          assignedToId: operatorId,
-          mode: "OPERATOR",
-          status: "IN_PROGRESS",
-          lastMessageAt: new Date(),
-          lastReadByStaffAt: new Date(),
-          closedAt: null,
+          assignedToId: operatorId, mode: "OPERATOR", status: "IN_PROGRESS",
+          lastMessageAt: now, lastReadByStaffAt: now, closedAt: null,
         },
-      }),
-    ])
+      })
+      if (!updated.count) return false
+      await tx.supportMessage.create({
+        data: { ticketId: id, authorType: "OPERATOR", authorUserId: operatorId, content },
+      })
+      return true
+    })
+    if (!sent) return changed()
     await recordAdminAudit({
       actorId: operatorId,
       actorEmail: session.user.email,

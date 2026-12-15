@@ -4,9 +4,8 @@ import { Badge, Button, Group, Paper, ScrollArea, Stack, Text, ThemeIcon } from 
 import { IconBuildingWarehouse, IconChartBar, IconGavel, IconBrandTelegram, IconHeadset, IconLayoutDashboard, IconUsers, IconMessages, IconGasStation, IconDatabase } from "@tabler/icons-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import useSWR from "swr"
-import { fetchJson } from "@/lib/api-client"
-import { supportUnreadUrl } from "@/lib/support-inbox"
+import { useSupportUnread } from "@/lib/use-support-unread"
+import { supportUnreadHref } from "@/lib/support-inbox"
 
 const ADMIN_SECTIONS = [
   { href: "/admin", label: "Обзор", icon: IconLayoutDashboard, match: (pathname: string) => pathname === "/admin" },
@@ -31,10 +30,9 @@ type AdminWorkspaceNavigationProps = {
 export default function AdminWorkspaceNavigation({ canManageUsers = true }: AdminWorkspaceNavigationProps) {
   const pathname = usePathname() || ""
   const sections = canManageUsers ? ADMIN_SECTIONS : ADMIN_SECTIONS.filter((section) => section.href === "/moderation")
-  const { data } = useSWR<{ unread: number }>(canManageUsers ? supportUnreadUrl : null, fetchJson, { refreshInterval: 15_000 })
-  const unread = data?.unread ?? 0
+  const unread = useSupportUnread(canManageUsers)
   const unreadLabel = `Поддержка, непрочитанных обращений: ${unread}`
-  const unreadHref = "/admin/support?status=UNREAD"
+  const unreadHref = supportUnreadHref
   const unreadBadge = <Badge size="xs" color="orange" autoContrast radius="sm" aria-hidden="true">{unread > 99 ? "99+" : unread}</Badge>
 
   return (
