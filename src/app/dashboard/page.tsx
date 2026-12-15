@@ -560,6 +560,7 @@ function DashboardContent() {
               activePromotions={stats.activePromotions}
               paidCount={stats.promotionPaidCount}
               orders={data.promotionOrders}
+              refresh={() => mutate()}
             >
               {!searchParams.get("publicationOrder") && <PackageHistory key={session?.user?.id} />}
               <PublicationTariffs embedded cities={data.publicationCities} />

@@ -1,5 +1,7 @@
 "use client"
 
+import { useEffect, useRef, useState } from "react"
+import { checkPromotionOrder } from "@/lib/check-promotion-order"
 import Link from "next/link"
 import { ActionIcon, Badge, Button, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core"
 import { IconBrandTelegram, IconCreditCard, IconExternalLink, IconReceipt, IconTrendingUp } from "@tabler/icons-react"
@@ -33,10 +35,11 @@ type PromotionPanelProps = {
   activePromotions: number
   paidCount: number
   orders: PromotionOrder[]
+  refresh: () => Promise<unknown>
 }
 
 const PROMOTION_STATUS_META: Record<string, { label: string; color: string }> = {
-  PENDING: { label: "Ожидает оплаты", color: "yellow" },
+  PENDING: { label: "Ждёт подтверждения", color: "yellow" },
   PAID: { label: "Оплачено", color: "teal" },
   FAILED: { label: "Ошибка оплаты", color: "red" },
   CANCELED: { label: "Отменено", color: "gray" },
@@ -62,7 +65,55 @@ const formatOrderDate = (value: string) => new Intl.DateTimeFormat("ru-RU", {
   timeStyle: "short",
 }).format(new Date(value))
 
-export default function PromotionPanel({ children, spentRub, activePromotions, paidCount, orders }: PromotionPanelProps) {
+const paymentMessages = {
+  activated: "Оплата подтверждена.",
+  canceled: "Платёж не завершён.",
+  pending: "Подтверждения пока нет. Если деньги списаны, не платите повторно. Проверьте статус позже.",
+  review_required: "Платёж требует проверки. Обратитесь в поддержку.",
+  unknown: "Не удалось сопоставить платёж с заказом. Обратитесь в поддержку.",
+  sign_in: "Войдите снова, чтобы проверить заказ.",
+  limited: "Слишком много запросов. Повторите через минуту.",
+  unavailable: "Не удалось получить статус. Повторите проверку позже.",
+  stale: "Не удалось обновить историю. Проверьте заказ позже.",
+}
+
+function CheckPayment({ order, refresh }: { order: PromotionOrder; refresh: () => Promise<unknown> }) {
+  const request = useRef<AbortController | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [result, setResult] = useState<keyof typeof paymentMessages | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+
+  async function check() {
+    if (request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setChecking(true)
+    setResult(null)
+    const timer = window.setTimeout(() => controller.abort(), 20000)
+    try {
+      const status = await checkPromotionOrder(order.listing.id, order.id, controller.signal)
+      setResult(status)
+      if (status === "activated" || status === "canceled" || status === "review_required") {
+        await refresh()
+      }
+    } catch {
+      setResult("stale")
+    } finally {
+      window.clearTimeout(timer)
+      request.current = null
+      setChecking(false)
+    }
+  }
+
+  return <Stack gap="xs" mt="xs" align="flex-start">
+    <Button loading={checking} variant="light" color="teal" size="sm" onClick={check}>Проверить оплату</Button>
+    {result && <Text role="status" size="sm">{paymentMessages[result]}</Text>}
+    {result === "sign_in" && <Link href="/auth/signin?callbackUrl=%2Fdashboard%3Ftab%3Dpayments">Войти в кабинет</Link>}
+    {(result === "unknown" || result === "review_required" || result === "stale") && <Link href="/help/support">Написать в поддержку</Link>}
+  </Stack>
+}
+
+export default function PromotionPanel({ children, spentRub, activePromotions, paidCount, orders, refresh }: PromotionPanelProps) {
   return (
     <Stack gap="md">
       <ScenicBanner scene="payments">
@@ -88,7 +139,7 @@ export default function PromotionPanel({ children, spentRub, activePromotions, p
               return (
                 <Paper key={order.id} radius="md" p="sm" withBorder>
                   <Group justify="space-between" align="center" gap="md" wrap="wrap">
-                    <Stack gap={2} style={{ flex: 1, minWidth: 220 }}>
+                    <Stack gap={2} style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "anywhere" }}>
                       <Group gap="xs">
                         <Text fw={700} size="sm">{order.listing.title}</Text>
                         <Badge size="xs" color={status.color} variant="light">{status.label}</Badge>
@@ -111,9 +162,13 @@ export default function PromotionPanel({ children, spentRub, activePromotions, p
                     </Stack>
                     <Group gap="xs">
                       <Text fw={800}>{formatRubles(order.amountRub)}</Text>
-                      <ActionIcon component={Link} href={`/listings/${order.listing.id}/promote`} color="indigo" variant="subtle" aria-label={`Открыть продвижение ${order.listing.title}`}><IconExternalLink size={17} /></ActionIcon>
+                      {!["PENDING", "REVIEW_REQUIRED"].includes(order.status) && <ActionIcon component={Link} href={`/listings/${order.listing.id}/promote`} color="indigo" variant="subtle" aria-label={`Открыть продвижение ${order.listing.title}`}><IconExternalLink size={17} /></ActionIcon>}
                     </Group>
                   </Group>
+                  {order.status === "PENDING" && <CheckPayment order={order} refresh={refresh} />}
+                  {order.status === "REVIEW_REQUIRED" && (
+                    <Button component={Link} href="/help/support" mt="xs" variant="light" color="teal" size="sm">Написать в поддержку</Button>
+                  )}
                 </Paper>
               )
             })}
