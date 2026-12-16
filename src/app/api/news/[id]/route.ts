@@ -26,9 +26,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const viewCookieName = `news-view-${found.id}`
     const alreadyCounted = request.cookies.get(viewCookieName)?.value === "1"
     const uniqueView = rateLimit(`news-view:${found.id}:${getClientIp(request)}`, { windowMs: 60 * 60_000, maxRequests: 1 })
-    const news = !alreadyCounted && uniqueView.success
-      ? await prisma.news.update({ where: { id: found.id }, data: { views: { increment: 1 } }, include })
-      : await prisma.news.findUnique({ where: { id: found.id }, include })
+    if (!alreadyCounted && uniqueView.success) {
+      // Atomic increment without Prisma's editorial @updatedAt side effect.
+      await prisma.$executeRaw`UPDATE "News" SET "views" = "views" + 1 WHERE "id" = ${found.id}`
+    }
+    const news = await prisma.news.findUnique({ where: { id: found.id }, include })
 
     if (!news) return NextResponse.json({ error: "Not found" }, { status: 404 })
 

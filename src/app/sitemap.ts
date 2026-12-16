@@ -1,3 +1,4 @@
+import { articleRevision } from "@/lib/news-topics"
 import { buyerGuides } from "@/lib/buyer-guides"
 import { marketGuides } from "@/lib/market-guides"
 import { MetadataRoute } from "next"
@@ -201,7 +202,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       ...pages,
       ...news.map((article) => ({
         url: `${baseUrl}${newsHref(article)}`,
-        lastModified: article.updatedAt || article.publishedAt,
+        lastModified: articleRevision(article) ?? article.publishedAt,
         changeFrequency: "weekly" as const,
         priority: 0.8,
       })),

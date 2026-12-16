@@ -1,3 +1,5 @@
+import { articleTitle, articleSummary, articleRevision } from "@/lib/news-topics"
+import { articleTopics } from "@/lib/news-tags"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { marketGuides } from "@/lib/market-guides"
@@ -70,8 +72,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const news = await getNewsMetadata(id)
   if (!news) return { title: "Новость не найдена", robots: { index: false, follow: false } }
 
-  const title = news.seoTitle || news.title
-  const description = news.seoDescription || makeSeoDescription(news.excerpt || news.title)
+  const title = articleTitle(news.title, news.seoTitle)
+  const description = articleSummary(news.seoDescription || makeSeoDescription(news.excerpt || news.title))
   const canonical = newsHref(news)
   const keywords = readNewsContentMetadata(news.tags).tags
 
@@ -82,11 +84,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     alternates: { canonical },
     openGraph: {
       type: "article",
+      siteName: "LeWheel",
+      locale: "ru_RU",
       title,
       description,
       url: absoluteUrl(canonical),
       publishedTime: news.publishedAt.toISOString(),
-      modifiedTime: news.updatedAt.toISOString(),
+      modifiedTime: articleRevision(news)?.toISOString(),
       authors: news.author ? [news.author] : undefined,
       images: [{ url: news.imageUrl || "/share/home.jpg", alt: news.title }],
     },
@@ -107,6 +111,7 @@ export default async function NewsDetailPage({ params }: PageProps) {
     /^https:\/\/www\.(?:theaa\.com|nhtsa\.gov)\//.test(news.sourceUrl) ? news.sourceUrl : undefined
   const initialArticle: NewsArticle = {
     advice,
+    topicSlugs: await articleTopics(newsKeywords).catch(() => []),
     guideAvailable: !!guideSlug && (await marketGuides().catch(() => [])).some(g => g.slug === guideSlug),
     id: news.id,
     title: news.title,
@@ -126,10 +131,13 @@ export default async function NewsDetailPage({ params }: PageProps) {
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": advice || guideSlug ? "Article" : "NewsArticle",
+    "@id": canonical + "#article",
+    url: canonical,
+    inLanguage: "ru-RU",
     headline: news.title,
-    description: news.seoDescription || makeSeoDescription(news.excerpt || news.title),
+    description: articleSummary(news.seoDescription || makeSeoDescription(news.excerpt || news.title)),
     datePublished: news.publishedAt.toISOString(),
-    dateModified: news.updatedAt.toISOString(),
+    dateModified: articleRevision(news)?.toISOString(),
     mainEntityOfPage: { "@type": "WebPage", "@id": canonical },
     image: news.imageUrl ? [news.imageUrl.startsWith("/") ? absoluteUrl(news.imageUrl) : news.imageUrl] : undefined,
     author: news.author ? { "@type": "Person", name: news.author } : { "@type": "Organization", name: "LeWheel" },
@@ -141,6 +149,15 @@ export default async function NewsDetailPage({ params }: PageProps) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd({
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Главная", item: absoluteUrl("/") },
+          { "@type": "ListItem", position: 2, name: "Новости", item: absoluteUrl("/news") },
+          { "@type": "ListItem", position: 3, name: news.title, item: canonical },
+        ],
+      }) }} />
       <NewsDetailClient id={id} initialArticle={initialArticle} />
     </>
   )

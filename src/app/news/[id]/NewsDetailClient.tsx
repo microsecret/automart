@@ -6,6 +6,7 @@ import { useSession } from "next-auth/react"
 import { Box, Stack, Text, Group, Center, Loader, Card, ThemeIcon, Avatar, Textarea, Button, Anchor, Breadcrumbs, Image, Badge, Blockquote } from "@mantine/core"
 import { IconNews, IconClock, IconMessageCircle2, IconEye, IconSend, IconBrandTelegram, IconQuote, IconShieldCheck } from "@tabler/icons-react"
 import Link from "next/link"
+import { slugify } from "@/lib/news"
 import { formatRelativeDate, formatDate, initialOf } from "@/lib/format"
 import { newsHref } from "@/lib/news"
 import { fetchJson, getApiClientErrorMessage } from "@/lib/api-client"
@@ -26,6 +27,7 @@ export type NewsComment = {
 }
 
 export type NewsArticle = {
+  topicSlugs?: string[]
   advice?: string
   guideAvailable?: boolean
   id: string
@@ -256,7 +258,13 @@ export default function NewsDetailClient({ id, initialArticle }: { id: string; i
             <Stack gap="xs" mt="xl">
               <Text size="xs" fw={700} tt="uppercase" c="dimmed" lts="0.05em">Темы материала</Text>
               <Group gap="xs">
-                {tags.map((tag) => <Badge key={tag.toLocaleLowerCase("ru")} variant="light" color="indigo" radius="md" size="md">#{tag.replace(/^#/, "")}</Badge>)}
+                {tags.map((tag) => {
+                  const slug = slugify(tag)
+                  const label = "#" + tag.replace(/^#/, "")
+                  return initialArticle.topicSlugs?.includes(slug)
+                    ? <Badge key={tag} component={Link} href={`/news/tema/${slug}`} variant="light" color="teal" radius="md" size="md">{label} ↗</Badge>
+                    : <Badge key={tag} variant="light" color="gray" radius="md" size="md">{label}</Badge>
+                })}
               </Group>
             </Stack>
           )}

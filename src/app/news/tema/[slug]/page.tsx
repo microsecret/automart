@@ -1,3 +1,4 @@
+import { plural } from "@/lib/plural"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -44,7 +45,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const label = formatTagLabel(tag.tag)
   const title = `${label} — новости автомобильного рынка`
-  const description = `${tag.count} публикаций по теме «${label}»: цены, новинки и изменения на авторынке России. Обновляется ежедневно.`
+  const description = `«${label}» — ${tag.count} ${plural(tag.count, "публикация", "публикации", "публикаций")} в архиве LeWheel. Читайте материалы по теме в порядке выхода, начиная с последних.`
   const canonical = `/news/tema/${tag.slug}`
 
   return {
@@ -76,7 +77,7 @@ export default async function NewsTagPage({ params }: PageProps) {
           </Group>
           <Title order={1} size="h2" ff="var(--font-display),sans-serif">{label}</Title>
           <Text c="dimmed" mt={6} maw={720}>
-            {tag.count} публикаций по теме. Материалы обновляются по мере выхода новостей авторынка.
+            {tag.count} {plural(tag.count, "публикация", "публикации", "публикаций")} по теме. {articles.length < tag.count && `Показаны последние ${articles.length}.` }
           </Text>
         </Box>
 
@@ -131,7 +132,7 @@ export default async function NewsTagPage({ params }: PageProps) {
             mainEntity: {
               "@type": "ItemList",
               numberOfItems: articles.length,
-              itemListElement: articles.slice(0, 10).map((article, index) => ({
+              itemListElement: articles.map((article, index) => ({
                 "@type": "ListItem",
                 position: index + 1,
                 name: article.title,

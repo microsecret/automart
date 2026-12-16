@@ -1,3 +1,4 @@
+import { invalidateNewsTopics } from "@/lib/news-tags"
 import { NextRequest, NextResponse } from "next/server"
 import { timingSafeEqual } from "crypto"
 import { z } from "zod"
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    invalidateNewsTopics()
     revalidatePath("/news")
     revalidatePath(`/news/${news.slug || news.id}`)
     revalidatePath("/sitemap.xml")
