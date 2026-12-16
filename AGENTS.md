@@ -38,3 +38,7 @@ deploy the pushed commit to production through the project's release workflow,
 and verify the deployed revision and the affected behavior. Perform this
 sequence for every completed update without waiting for a separate request.
 Report the commit, deployment result, and any checks still pending.
+
+## Рассылки LeWheel в Telegram
+
+Для массовых рассылок через бота соблюдай общий предел в 5 сообщений за любую секунду. Выдерживай минимум 200 мс между началами отправок, учитывай неудачные попытки и соблюдай retry_after. Не запускай параллельные рассылки. Исключай заблокировавших бота и отписавшихся пользователей. Перед повторным запуском проверяй журнал, чтобы не дублировать рассылку.

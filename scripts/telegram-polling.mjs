@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { handleFuelLike } from "./fuel-campaign-like.mjs"
 import fs from "node:fs"
 import http from "node:http"
 import https from "node:https"
@@ -255,7 +256,8 @@ async function poll() {
         }
 
         for (const update of updates) {
-          await forwardToLocalWebhook(update)
+          const handled = await handleFuelLike(update.callback_query, path.dirname(statePath), botToken, telegramApi)
+          if (!handled) await forwardToLocalWebhook(update)
           offset = update.update_id + 1
           persistOffset(offset)
         }
