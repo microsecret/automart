@@ -1,3 +1,4 @@
+import { lotPricing } from "@/lib/auction-lot-preview"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { getClientIp, rateLimit } from "@/lib/rate-limit"
@@ -76,25 +77,31 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       },
       select: {
         id: true, make: true, model: true, year: true, mileage: true,
-        finalPrice: true, bodyType: true, fuelType: true, engineVolume: true,
+        finalPrice: true, priceRub: true, conditionInfo: true, bodyType: true, fuelType: true, engineVolume: true,
         imageUrl: true, images: true, source: true,
       },
       orderBy: [{ updatedAt: "desc" }],
       take: 30,
     })
+    const currentPricing = lotPricing(listing)
     const similar = candidates
       .map((candidate) => {
         const candidateIdentity = auctionVehicleIdentity(candidate.make, candidate.model)
         const makePenalty = candidateIdentity.make.toLocaleLowerCase("ru-RU") === identity.make.toLocaleLowerCase("ru-RU") ? 0 : 8
         const yearPenalty = Math.abs(candidate.year - listing.year)
-        const pricePenalty = listing.finalPrice > 0
-          ? Math.min(4, Math.abs(candidate.finalPrice - listing.finalPrice) / listing.finalPrice * 4)
+        const pricing = lotPricing(candidate)
+        const pricePenalty = currentPricing.price && pricing.price
+          ? Math.min(4, Math.abs(pricing.price - currentPricing.price) / currentPricing.price * 4)
           : 0
-        return { candidate, score: makePenalty + yearPenalty + pricePenalty }
+        return { candidate, pricing, score: makePenalty + yearPenalty + pricePenalty }
       })
+      .filter(({ pricing }) => pricing.rental === currentPricing.rental)
       .sort((left, right) => left.score - right.score)
       .slice(0, 4)
-      .map(({ candidate }) => candidate)
+      .map(({ candidate, pricing }) => {
+        const { conditionInfo: _raw, priceRub: _rub, ...card } = candidate
+        return { ...card, pricing }
+      })
 
     const response = NextResponse.json({ listing: viewedListing, similar })
     if (!alreadyCounted) response.cookies.set(viewCookieName, "1", { httpOnly: true, sameSite: "lax", maxAge: 60 * 60, path: "/" })

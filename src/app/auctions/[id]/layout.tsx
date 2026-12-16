@@ -1,3 +1,4 @@
+import { lotPreview } from "@/lib/auction-lot-preview"
 import type { Metadata } from "next"
 import { IconChevronRight } from "@tabler/icons-react"
 import Link from "next/link"
@@ -12,6 +13,8 @@ import { absoluteUrl, getSiteUrl } from "@/lib/site-url"
 import { formatPriceShort } from "@/lib/format"
 import BrandIcon from "@/components/brands/BrandIcon"
 import styles from "./auction-layout.module.css"
+
+const countryNames: Record<string, string> = { JP: "Япония", KR: "Республика Корея", CN: "Китай", US: "США", DE: "Германия", EU: "Европа", AE: "ОАЭ" }
 
 type LayoutProps = {
   children: React.ReactNode
@@ -62,27 +65,7 @@ export async function generateMetadata({ params }: LayoutProps): Promise<Metadat
   }
 
   const identity = auctionVehicleIdentity(listing.make, listing.model)
-  const title = `${identity.title} ${listing.year} — ${auctionSourceLabel(listing.source)}`
-  const mileage = listing.mileage === null ? "пробег не опубликован" : `${listing.mileage.toLocaleString("ru-RU")} км`
-  const isRentalTransfer = (() => {
-    if (!listing.conditionInfo) return false
-    try {
-      const parsed = JSON.parse(listing.conditionInfo) as { verifiedItems?: unknown }
-      return Array.isArray(parsed.verifiedItems) && parsed.verifiedItems.some((item) => {
-        if (!item || typeof item !== "object") return false
-        const record = item as { label?: unknown; status?: unknown }
-        return record.label === "Тип предложения" && typeof record.status === "string" && /аренд/i.test(record.status)
-      })
-    } catch {
-      return false
-    }
-  })()
-  const description = isRentalTransfer
-    ? `${title}, ${mileage}. Расчётный остаток регулярных платежей ${listing.priceRub.toLocaleString("ru-RU")} ₽ — не цена продажи автомобиля; условия выкупа и экспорта требуют подтверждения.`
-    // «Под ключ» здесь неправда: finalPrice — это лот по курсу плюс комиссия,
-    // без пошлины и доставки. Описание уходит в поисковую выдачу, и человек
-    // приходил на страницу с заниженным ожиданием по цене.
-    : `${title}, ${mileage}. Цена лота с комиссией ${listing.finalPrice.toLocaleString("ru-RU")} ₽ — без пошлины и доставки, полный расчёт под ключ в калькуляторе на странице.`
+  const { title, description } = lotPreview(listing, identity.title, auctionSourceLabel(listing.source), countryNames[listing.country])
   const canonical = `/auctions/${id}`
   const image = isSafeMediaUrl(listing.imageUrl) ? listing.imageUrl : parseAuctionImages(listing.images)?.[0]
 
@@ -103,12 +86,12 @@ export default async function AuctionDetailLayout({ children, params }: LayoutPr
   const identity = auctionVehicleIdentity(listing.make, listing.model)
   const canonical = absoluteUrl(`/auctions/${listing.id}`)
   const image = isSafeMediaUrl(listing.imageUrl) ? listing.imageUrl : parseAuctionImages(listing.images)?.[0]
-  const countryNames: Record<string, string> = { JP: "Япония", KR: "Республика Корея", CN: "Китай", US: "США", DE: "Германия", EU: "Европа", AE: "ОАЭ" }
+  const preview = lotPreview(listing, identity.title, auctionSourceLabel(listing.source), countryNames[listing.country])
   const additionalProperty = [
     listing.power ? { "@type": "PropertyValue", name: "Мощность", value: `${listing.power} л.с.` } : null,
     listing.engineVolume ? { "@type": "PropertyValue", name: "Объём двигателя", value: `${Math.round(listing.engineVolume)} см³` } : null,
     listing.location ? { "@type": "PropertyValue", name: "Местонахождение", value: listing.location } : null,
-    listing.sourcePrice > 0 ? { "@type": "PropertyValue", name: "Цена источника", value: `${listing.sourcePrice.toLocaleString("ru-RU")} ${listing.sourceCurrency}` } : null,
+    listing.sourcePrice > 0 && !preview.rental ? { "@type": "PropertyValue", name: "Цена источника", value: `${listing.sourcePrice.toLocaleString("ru-RU")} ${listing.sourceCurrency}` } : null,
     { "@type": "PropertyValue", name: "Страна площадки", value: countryNames[listing.country] || listing.country },
     { "@type": "PropertyValue", name: "Источник", value: auctionSourceLabel(listing.source) },
   ].filter(Boolean)
@@ -123,26 +106,26 @@ export default async function AuctionDetailLayout({ children, params }: LayoutPr
             "@id": `${canonical}#vehicle`,
             url: canonical,
             sameAs: listing.sourceUrl,
-            name: `${identity.title} ${listing.year}`,
-            description: `${identity.title}, ${listing.year} год. Предложение ${auctionSourceLabel(listing.source)} с расчётом стоимости доставки в Россию.`,
+            name: preview.name,
+            description: preview.description,
             sku: listing.lotNumber || `${listing.source}-${listing.sourceId}`,
             image: image ? [image] : undefined,
             brand: { "@type": "Brand", name: identity.make },
             model: identity.model,
             vehicleModelDate: String(listing.year),
             productionDate: listing.manufacturedMonth || String(listing.year),
-            mileageFromOdometer: listing.mileage == null ? undefined : { "@type": "QuantitativeValue", value: listing.mileage, unitCode: "KMT" },
+            mileageFromOdometer: !preview.km ? undefined : { "@type": "QuantitativeValue", value: listing.mileage, unitCode: "KMT" },
             vehicleTransmission: listing.transmission || undefined,
             fuelType: listing.fuelType || undefined,
             bodyType: listing.bodyType || undefined,
             color: listing.color || undefined,
             vehicleIdentificationNumber: listing.vin || undefined,
             additionalProperty,
-            offers: {
+            offers: preview.salePrice == null ? undefined : {
               "@type": "Offer",
               url: canonical,
               priceCurrency: "RUB",
-              price: listing.finalPrice,
+              price: preview.salePrice,
               availability: "https://schema.org/InStock",
               availableAtOrFrom: listing.location ? {
                 "@type": "Place",
@@ -177,15 +160,15 @@ export default async function AuctionDetailLayout({ children, params }: LayoutPr
           <BrandIcon brand={identity.make} size={46} />
           <div>
             <h1 className={styles.title}>{identity.title}</h1>
-            <p className={styles.subtitle}>{listing.year} год · {auctionSourceLabel(listing.source)} · обновлено из первоисточника</p>
+            <p className={styles.subtitle}>{listing.year} год{preview.km && ` · ${preview.km}`} · {auctionSourceLabel(listing.source)}</p>
           </div>
         </div>
         {/* Цена стояла без подписи, и человек читал её как итоговую. На деле
             это лот по курсу плюс комиссия: у Peugeot 408 калькулятор ниже на
             той же странице показывал на 415 тысяч больше. */}
         <span className={styles.priceBlock}>
-          <strong className={styles.price}>{formatPriceShort(listing.finalPrice)}</strong>
-          <span className={styles.priceNote}>лот + комиссия, без пошлины и доставки</span>
+          <strong className={styles.price}>{preview.price ? formatPriceShort(preview.price) : "Сумма уточняется"}</strong>
+          <span className={styles.priceNote}>{preview.rental ? "аренда · расчётный остаток платежей" : "лот + комиссия, без пошлины и доставки"}</span>
         </span>
       </header>
       {children}

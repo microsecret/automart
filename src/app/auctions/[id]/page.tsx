@@ -1,5 +1,6 @@
 "use client"
 export const dynamic = "force-dynamic"
+import { lotPricing } from "@/lib/auction-lot-preview"
 import { useEffect, useMemo, useRef, useState, Suspense } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
@@ -27,7 +28,7 @@ import BrandIcon from "@/components/brands/BrandIcon"
 import type { AuctionListing } from "@prisma/client"
 import styles from "./auction-detail.module.css"
 
-type AuctionDetailResponse = { listing: AuctionListing; similar: AuctionListing[] }
+type AuctionDetailResponse = { listing: AuctionListing; similar: (AuctionListing & { pricing?: ReturnType<typeof lotPricing> })[] }
 const SIMILAR_BODY_LABELS: Record<string, string> = { SUV: "Кроссовер", SEDAN: "Седан", HATCHBACK: "Хэтчбек", COUPE: "Купе", PICKUP: "Пикап", WAGON: "Универсал", MINIVAN: "Минивэн" }
 type AuctionInquiryResponse = { success: true; inquiry: { id: string; createdAt: string } }
 
@@ -193,7 +194,8 @@ function AuctionDetail() {
   const displayedActiveImage = isActiveImageLoading ? activeImagePreview : activeImageHighQuality
   const equipment = listing ? parseAuctionEquipment(listing.equipment) : null
   const conditionInfo = listing ? parseAuctionConditionInfo(listing.conditionInfo) : null
-  const isRentalTransfer = conditionInfo?.verifiedItems.some((item) => item.label === "Тип предложения" && /аренд/i.test(item.status)) || false
+  const pricing = listing ? lotPricing(listing) : null
+  const isRentalTransfer = pricing?.rental ?? false
   const identity = listing ? auctionVehicleIdentity(listing.make, listing.model) : null
   const publicLotNumber = listing && isCustomerFacingRussianText(listing.lotNumber) ? listing.lotNumber : null
   const publicDescription = listing && isCustomerFacingRussianText(listing.descriptionRu) ? listing.descriptionRu : null
@@ -657,18 +659,8 @@ function AuctionDetail() {
                       </Group>
                       <Group justify="space-between" gap="xs" wrap="nowrap" className={styles.similarPriceRow}>
                         <Box>
-                          <Text fw={800} c="var(--market-primary)">{formatPriceShort(similarListing.finalPrice)}</Text>
-                          {/* «Лот + комиссия», а не «под ключ».
-
-                              Здесь стоит то же поле finalPrice, что в
-                              списке аукционов и в нижней полосе, но
-                              подписано оно было щедрее: «предварительно
-                              под ключ» обещает конечную цену с пошлиной
-                              и доставкой, которых в этой сумме нет. На
-                              живых лотах разница доходила до четырёхсот
-                              тысяч рублей — человек рассчитывал бюджет
-                              по одной цифре, а платил по другой. */}
-                          <Text size="var(--text-caps)" c="dimmed">лот + комиссия</Text>
+                          <Text fw={800} c="var(--market-primary)">{formatPriceShort(similarListing.pricing ? similarListing.pricing.price : similarListing.finalPrice)}</Text>
+                          <Text size="var(--text-caps)" c="dimmed">{similarListing.pricing?.rental ? "остаток по аренде" : "лот + комиссия"}</Text>
                         </Box>
                         <ThemeIcon variant="light" color="indigo" radius="xl" size={30} aria-hidden="true"><IconArrowRight size={16} /></ThemeIcon>
                       </Group>
@@ -696,7 +688,7 @@ function AuctionDetail() {
       {!hasWideAuctionLayout && !submitted && (
         <Box className="auction-action-bar">
           <Box className="auction-action-bar__price">
-            <Text className="auction-action-bar__amount">{formatPriceShort(listing.finalPrice)}</Text>
+            <Text className="auction-action-bar__amount">{pricing?.price ? formatPriceShort(pricing.price) : "Сумма уточняется"}</Text>
             <Anchor
               href="#calculator"
               className="auction-action-bar__note"
@@ -705,7 +697,7 @@ function AuctionDetail() {
                 document.getElementById("calculator")?.scrollIntoView({ behavior: "smooth", block: "start" })
               }}
             >
-              лот + комиссия · расчёт под ключ
+              {isRentalTransfer ? "аренда · остаток платежей" : "лот + комиссия · расчёт под ключ"}
             </Anchor>
           </Box>
           {/* Цвет не задан — берётся из темы.
