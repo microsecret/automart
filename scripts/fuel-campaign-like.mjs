@@ -8,10 +8,13 @@ export async function handleFuelLike(query, stateDir, token, api) {
   if (query?.data !== likeAction) return false
   const chat = query.message?.chat
   let text = "Откройте памятку в личном диалоге с ботом."
-  if (chat?.type === "private" && chat.id > 0 && chat.id === query.from?.id) {
+  const userId = query.from?.id
+  const personal = chat?.type === "private" && chat.id === userId
+  const group = (chat?.type === "group" || chat?.type === "supergroup") && chat.id < 0
+  if (Number.isSafeInteger(userId) && userId > 0 && (personal || group)) {
     try {
       const dir = path.join(stateDir, likeAction)
-      const key = createHmac("sha256", token).update(likeAction + ":" + chat.id).digest("hex")
+      const key = createHmac("sha256", token).update(likeAction + ":" + userId).digest("hex")
       await mkdir(dir, { recursive: true, mode: 0o700 })
       await writeFile(path.join(dir, key), "", { flag: "wx", mode: 0o600 })
       text = "Спасибо за отметку! 👍"

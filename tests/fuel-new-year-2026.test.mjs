@@ -42,7 +42,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 
-test("Кнопка работает только в личке, параллельные нажатия дают один голос", async t => {
+test("Один голос на водителя в личке и группах при одновременных нажатиях", async t => {
   const dir = await mkdtemp(path.join(tmpdir(), "fuel-like-"))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const answers = []
@@ -50,12 +50,17 @@ test("Кнопка работает только в личке, параллел
   const run = q => handleFuelLike(q, dir, "test", async (method, body) => answers.push([method, body.text]))
   assert.equal(await run(undefined), false)
   assert.equal(await run({ ...query, data: "other" }), false)
-  await run({ ...query, message: { chat: { type: "group", id: -123 } } })
+  await run({ ...query, message: { chat: { type: "channel", id: -123 } } })
   await run({ ...query, from: { id: 124 } })
   assert.deepEqual(await readdir(dir), [])
-  await Promise.all([run(query), run(query)])
+  const group = { ...query, message: { chat: { type: "supergroup", id: -123 } } }
+  await Promise.all([run(query), run(group)])
   assert.equal(answers.length, 4)
   assert.ok(answers.every(([m]) => m === "answerCallbackQuery"))
   assert.equal(answers.filter(([,s]) => s.includes("уже")).length, 1)
   assert.equal((await readdir(path.join(dir, query.data))).length, 1)
+  await run({ ...group, from: { id: 124 } })
+  await run({ ...query, message: { chat: { type: "group", id: -456 } } })
+  assert.equal((await readdir(path.join(dir, query.data))).length, 2)
+  assert.ok(answers.at(-1)[1].includes("уже"))
 })
