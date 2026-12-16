@@ -408,7 +408,14 @@ function PartsContent() {
 
 export default function PartsFinderPage() {
   return (
-    <Suspense fallback={<Center py={80} role="status" aria-label="Загрузка каталога"><Loader size="sm" color="indigo" /></Center>}>
+    <Suspense fallback={
+      <div className={catalog.page}>
+        <PartWorkshopBanner scene="overview" title="Запчасти и автотовары">
+          <p>Поиск по артикулу, марке автомобиля и VIN</p>
+        </PartWorkshopBanner>
+        <Center py={80} role="status" aria-label="Загрузка каталога"><Loader size="sm" color="indigo" /></Center>
+      </div>
+    }>
       <PartsContent />
     </Suspense>
   )

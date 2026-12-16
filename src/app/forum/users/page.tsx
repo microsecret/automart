@@ -1,3 +1,4 @@
+import { buildSeoMetadata } from "@/lib/seo-metadata"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Anchor, Avatar, Badge, Box, Breadcrumbs, Card, Container, Group, Stack, Text, Title } from "@mantine/core"
@@ -9,12 +10,21 @@ export const dynamic = "force-dynamic"
 
 const PER_PAGE = 30
 
-export const metadata: Metadata = {
-  title: "Участники форума",
-  description: "Кто отвечает на форуме автолюбителей LeWheel: опытные владельцы, механики, те, кто уже прошёл через это.",
+type Props = { searchParams: Promise<{ page?: string }> }
+
+function pageNumber(page?: string) {
+  return Math.max(1, Math.min(100, Number.parseInt(page || "1", 10) || 1))
 }
 
-type Props = { searchParams: Promise<{ page?: string }> }
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const page = pageNumber((await searchParams).page)
+  return buildSeoMetadata({
+    title: page === 1 ? "Участники форума" : `Участники форума — страница ${page}`,
+    description: "Участники автомобильного форума LeWheel, их репутация и ответы на вопросы водителей.",
+    canonical: page === 1 ? "/forum/users" : `/forum/users?page=${page}`,
+  })
+}
+
 
 /**
  * Список участников форума.
@@ -28,7 +38,7 @@ type Props = { searchParams: Promise<{ page?: string }> }
  */
 export default async function ForumMembersPage({ searchParams }: Props) {
   const { page: pageParam } = await searchParams
-  const page = Math.max(1, Math.min(100, Number.parseInt(pageParam || "1", 10) || 1))
+  const page = pageNumber(pageParam)
 
   /* Только писавшие: список из ста тысяч учётных записей, из которых на
      форуме были трое, не говорит ничего. */

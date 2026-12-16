@@ -1,5 +1,12 @@
 import { Box, Stack, Text, Paper, ThemeIcon, Group } from "@mantine/core"
 import { IconShieldLock } from "@tabler/icons-react"
+import { buildSeoMetadata } from "@/lib/seo-metadata"
+
+export const metadata = buildSeoMetadata({
+  title: "Политика конфиденциальности",
+  description: "Какие данные собирает LeWheel, как они используются и как обратиться по вопросам защиты персональных данных.",
+  canonical: "/legal/privacy",
+})
 
 const SECTIONS = [
   { title: "1. Общие положения", text: "Настоящая Политика конфиденциальности определяет порядок обработки и защиты персональных данных пользователей LeWheel (далее — «Сервис»). Используя Сервис, вы соглашаетесь с условиями данной Политики." },

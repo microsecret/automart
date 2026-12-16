@@ -1,5 +1,12 @@
 import { Box, Stack, Text, Paper, ThemeIcon, Group, Badge } from "@mantine/core"
 import { IconFileText } from "@tabler/icons-react"
+import { buildSeoMetadata } from "@/lib/seo-metadata"
+
+export const metadata = buildSeoMetadata({
+  title: "Условия использования",
+  description: "Правила использования LeWheel, размещения объявлений и взаимодействия участников площадки.",
+  canonical: "/legal/terms",
+})
 
 const SECTIONS = [
   { title: "1. Общие положения", text: "Настоящие Условия использования регулируют отношения между пользователем и Сервисом LeWheel. Регистрируясь или используя Сервис, вы принимаете данные Условия." },
