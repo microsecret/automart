@@ -1,19 +1,10 @@
-"""Run python scripts/wordstat.py DIRECTORY [--fetch N] [--region ID].
-Plan is free. Fetch requires WORDSTAT_API_KEY and WORDSTAT_FOLDER_ID.
-Use a new directory for each reporting period. Never publish raw queries.
-"""
+"""Generate Wordstat links offline. Run python scripts/wordstat.py DIRECTORY."""
 import argparse
 import csv
-import hashlib
-import json
-import os
 import re
-import time
-from datetime import datetime, timezone
 from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 LIB = Path(__file__).resolve().parents[1] / "src/lib"
 
@@ -83,42 +74,16 @@ def plan():
             yield item
 
 
-def collect(dest, limit, region):
+def collect(dest):
     dest.mkdir(parents=True, exist_ok=True)
-    pending = []
     with (dest / "plan.csv").open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, delimiter=";")
-        writer.writerow(["Тема", "Гипотеза", "Регион API", "Вордстат без фильтра региона"])
+        writer.writerow(["Тема", "Гипотеза", "Вордстат без фильтра региона"])
         for label, phrase in plan():
-            writer.writerow([label, phrase, region or "Все", "https://wordstat.yandex.ru/?"+urlencode({"pageType":"top-queries","query":phrase})])
-            key = hashlib.sha256(json.dumps([phrase, region]).encode()).hexdigest()
-            path = dest / (key+".json")
-            if not path.exists():
-                pending.append((path, phrase))
-    print("В очереди", len(pending))
-    for path, phrase in pending[:limit]:
-        body = dict(phrase=phrase, numPhrases="2000", folderId=os.environ["WORDSTAT_FOLDER_ID"])
-        if region:
-            body["regions"] = [region]
-        req = Request("https://searchapi.api.cloud.yandex.net/v2/wordstat/topRequests",
-                      json.dumps(body).encode(), {"Content-Type": "application/json",
-                      "Authorization": "Api-Key "+os.environ["WORDSTAT_API_KEY"]})
-        with urlopen(req, timeout=40) as response:
-            data = json.load(response)
-        if "error" in data or not any(k in data for k in ("totalCount","results","associations")):
-            raise ValueError("Unexpected Wordstat response")
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(dict(phrase=phrase, region=region, retrieved=datetime.now(timezone.utc).isoformat(), data=data), ensure_ascii=False), "utf-8")
-        tmp.replace(path)
-        time.sleep(1)
+            writer.writerow([label, phrase, "https://wordstat.yandex.ru/?"+urlencode({"pageType":"top-queries","query":phrase})])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--fetch", type=int, default=0)
-    parser.add_argument("--region", default="")
-    args = parser.parse_args()
-    if args.fetch < 0 or (args.region and not args.region.isdecimal()):
-        parser.error("Нужен неотрицательный лимит и числовой код региона")
-    collect(args.directory, args.fetch, args.region)
+    collect(parser.parse_args().directory)
