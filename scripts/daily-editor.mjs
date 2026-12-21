@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { demandScores } from "./seo-demand.mjs"
 import { PrismaClient } from "@prisma/client"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
@@ -43,11 +44,16 @@ async function signals(query) {
   return { hints, frequency }
 }
 
+function rankedDemand(t, trends, hints = []) {
+  const query = modelQuery(t.car)
+  const base = rank({ ...t, car: query }, trends, hints)
+  return { ...base, score: base.score + t.newsBonus, query, frequency: null, newsBonus: t.newsBonus }
+}
+
 async function signalFor(t, trends) {
   const query = modelQuery(t.car)
   const { hints } = await signals(query)
-  const demand = rank({ ...t, car: query }, trends, hints)
-  return { ...t, demand: { ...demand, query, frequency: null } }
+  return { ...t, demand: rankedDemand(t, trends, hints) }
 }
 
 async function generate(p) {
@@ -84,8 +90,10 @@ async function issue(kind) {
     trends = [...rss.matchAll(/<item>\s*<title>([^<]+)<\/title>/g)].map(m => m[1])
   } catch { console.warn("Trends unavailable") }
   const priority = (a,b) => Number(covered.has(source(a.slug))) - Number(covered.has(source(b.slug)))
+  const bonus = await demandScores()
   const topics = (await editorial()).filter(t => validTopic(t) && !cooling.has(source(t.slug)))
-    .sort((a,b)=>priority(a,b) || rank(b,trends).score - rank(a,trends).score)
+    .map(t => ({ ...t, newsBonus: bonus.get(modelQuery(t.car)) ?? 0 }))
+    .sort((a,b)=>priority(a,b) || rankedDemand(b,trends).score - rankedDemand(a,trends).score)
   const shortlist = []
   for (const t of topics.slice(0,6)) {
     shortlist.push(await signalFor(t,trends))
@@ -93,7 +101,7 @@ async function issue(kind) {
   }
   console.log("Demand", { trends:trends.length, suggestions:shortlist.filter(t=>t.demand.intent).length, models:shortlist.map(t=>t.demand.query) })
   const ranked = shortlist.sort((a,b)=>priority(a,b) || b.demand.score-a.demand.score)
-  const reserve = topics.slice(6).map(t => ({ ...t, demand: rank(t,trends) }))
+  const reserve = topics.slice(6).map(t => ({ ...t, demand: rankedDemand(t,trends) }))
   for (const topic of [...ranked, ...reserve]) {
     const r = await editorial(topic.slug)
     if (!r || r.car !== topic.car || r.slug !== topic.slug || r.origin !== topic.origin) continue

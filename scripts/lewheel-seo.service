@@ -1,0 +1,17 @@
+[Unit]
+Description=LeWheel local search research and editorial traffic
+After=automart.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/AutoMart
+StateDirectory=lewheel-seo
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+Nice=10
+TimeoutStartSec=4min
+ExecStart=/usr/bin/python3 scripts/wordstat.py /var/lib/lewheel-seo
+ExecStart=/usr/bin/node --env-file=.env scripts/seo-snapshot.mjs
