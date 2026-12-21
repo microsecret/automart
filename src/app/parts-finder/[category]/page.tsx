@@ -158,8 +158,8 @@ export default async function PartCategoryPage({ params }: { params: Promise<{ c
 
       <p className="part-category__lead">
         {summary.count > 0
-          ? `${summary.count} предложений в наличии. Подбор по марке, модели, году и OEM-номеру.`
-          : `Раздел только наполняется. Оставьте заявку — продавцы и разборки ответят с ценой и сроком.`}
+          ? `${summary.count} предложений. Уточните наличие и совместимость по OEM-номеру у продавца.`
+          : `Пока нет предложений. Откройте поиск, выберите город и нажмите «Сообщить о поступлении».`}
       </p>
 
       <p className="part-category__cta">

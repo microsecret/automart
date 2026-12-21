@@ -1,5 +1,8 @@
 """Generate Wordstat links offline. Run python scripts/wordstat.py DIRECTORY."""
 import argparse
+from collections import defaultdict
+from datetime import date
+import gzip
 import csv
 import re
 from itertools import zip_longest
@@ -16,6 +19,34 @@ def source(name):
 def rotate(groups):
     for batch in zip_longest(*groups):
         yield from (item for item in batch if item is not None)
+
+
+def gazetteer():
+    places = defaultdict(set)
+    with gzip.open(LIB.parents[1] / "scripts/places.csv.gz", "rt", encoding="utf-8") as stream:
+        reader = csv.reader(stream, delimiter=";")
+        next(reader)
+        for _, name, region in reader:
+            places[name.lower()].add(region.lower())
+    return sorted({(name+" "+area).strip() if len(areas)>1 else name
+                   for name, areas in places.items() for area in areas})
+
+
+def geo_terms():
+    labels = source("constants").split("export const PART_TYPES =")[1].split("]")[0]
+    groups = re.findall(r'value: "(\w+)", label: "([^"]+)"', labels)
+    parts = source("constants").split("export const PART_SUBCATEGORIES")[1].split("\n}")[0]
+    units = re.findall(r'(\w+): \[([^\]]+)\]', parts)
+    patterns = ["запчасти", "автозапчасти", "купить запчасти", "запчасти б/у", "подбор запчастей по vin",
+                "моторы", "купить мотор", "двс", "двигатель контрактный", "тормозная система", "тормозные колодки",
+                "тормозные диски", "рулевая система", "рейка рулевая", "рулевой наконечник", "акб", "кпп",
+                "передний бампер", "задний бампер", "масляный фильтр", "салонный фильтр", "зимние шины",
+                "купить авто", "авто с пробегом", "купить машину", "продать автомобиль", "доска объявлений авто",
+                "новые автомобили", "авто под заказ", "купить грузовик", "купить спецтехнику", "авторынок",
+                "проверка авто", "автоновости", "авто из кореи", "авто из японии", "авто из китая"]
+    patterns.extend(label.lower() + " авто" for key, label in groups if key != "OTHER")
+    patterns.extend(d.lower() for key, names in units if key != "OTHER" for d in re.findall('"([^"]+)"', names))
+    return list(dict.fromkeys(patterns))
 
 
 def plan():
@@ -76,6 +107,12 @@ def plan():
     for label, places in [("Город", ["Уфа", "Казань"]+cities), ("Регион", regions), ("Населённый пункт", towns)]:
         places = list(dict.fromkeys(places))
         themes.append((label, [terms[(i+j) % len(terms)]+" "+place for j in range(len(terms)) for i, place in enumerate(places)]))
+    # Every cycle covers the core catalogue. Rotate a bounded additional batch daily.
+    places = gazetteer()
+    batch = 512
+    start = (date.today().toordinal() % ((len(places)+batch-1)//batch))*batch
+    locations = cities + towns + places[start:start+batch] + ["СПб", "Питер"]
+    themes.append(("География каталога", [term+" "+place for term in geo_terms() for place in locations]))
     seen = set()
     for item in rotate([[(label, q.lower()) for q in queries] for label, queries in themes]):
         if item[1] not in seen:

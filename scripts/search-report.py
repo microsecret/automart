@@ -1,5 +1,5 @@
 """Local SEO report. Run with output folder, optional --google and/or --yandex.
-Place unmodified Wordstat xlsx files in the folder. Use one folder per period.
+Place unmodified Wordstat xlsx or csv files in the folder. Use one folder per period.
 Tokens are supplied via environment only. Never commit reports or tokens.
 """
 import argparse
@@ -63,6 +63,16 @@ def yandex(start, end):
 
 
 def wordstat(path):
+    if path.suffix == ".csv":
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.reader(stream, delimiter=";")
+            header = next(reader, [])
+            if len(header) != 2 or header[1].strip() != "Число запросов":
+                raise ValueError(f"Unexpected Wordstat columns in {path.name}")
+            for row in reader:
+                if row and row[0].strip():
+                    yield row[0].strip(), int("".join(row[1].split()))
+        return
     with ZipFile(path) as z:
         if sum(i.file_size for i in z.infolist()) > 32_000_000:
             raise ValueError("Слишком большой файл Вордстата")
@@ -90,7 +100,8 @@ def report(dest, engines, end):
             for query, page, shows, clicks, position in sorted(results, key=lambda r: -r[2]):
                 ctr = round(100*clicks/shows, 3) if shows and clicks is not None else ""
                 writer.writerow([safe(query), safe(page), shows, clicks, ctr, position, start, end])
-    files = sorted(dest.glob("wordstat_*.xlsx"))
+    files = sorted(p for p in dest.glob("wordstat_*")
+                   if p.suffix in {".csv", ".xlsx"} and p.name.startswith(("wordstat_top", "wordstat_similar")))
     if files:
         rows = [(path.name, phrase, count) for path in files for phrase, count in wordstat(path)]
         with (dest/"wordstat.csv").open("w", encoding="utf-8-sig", newline="") as stream:

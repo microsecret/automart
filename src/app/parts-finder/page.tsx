@@ -286,7 +286,7 @@ function PartsContent() {
       </nav>
 
       <PartWorkshopBanner scene="overview" title={title}>
-        <p>{data && total > 0 ? goods(total) : "Поиск по артикулу, марке автомобиля и VIN"}</p>
+        <p>{data && total > 0 ? goods(total) : "Поиск по городу, марке автомобиля и артикулу"}</p>
         {params.get("q") && looksLikeArticle(params.get("q") as string) && (
           <Link href={articleHref(params.get("q") as string)} className="parts-article-link">
             Все предложения и аналоги по номеру <b>{(params.get("q") as string).toUpperCase()}</b> <IconArrowRight size={15} aria-hidden="true" />
@@ -424,7 +424,7 @@ export default function PartsFinderPage() {
     <Suspense fallback={
       <div className={catalog.page}>
         <PartWorkshopBanner scene="overview" title="Запчасти и автотовары">
-          <p>Поиск по артикулу, марке автомобиля и VIN</p>
+          <p>Поиск по городу, марке автомобиля и артикулу</p>
         </PartWorkshopBanner>
         <Center py={80} role="status" aria-label="Загрузка каталога"><Loader size="sm" color="indigo" /></Center>
       </div>

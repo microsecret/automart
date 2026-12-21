@@ -25,7 +25,8 @@ const loadCity = cache(async (slug: string) => {
     orderBy: [{ price: "asc" }, { id: "asc" }], take: 60,
   })
   if (!cars.length) notFound()
-  const title = `Купить авто в ${cityInPrepositional(city)} — цены и объявления`
+  const used = cars.some(car => (car.mileage ?? 0) > 0)
+  const title = `Купить авто в ${cityInPrepositional(city)} — ${used ? "машины с пробегом и цены" : "цены и объявления"}`
   const canonical = `/category/cars/${slug}`
   const prices = askingPrices(cars.length < 60 ? cars : await prisma.vehicle.findMany({
     where: { ...publicCars, location: city }, select: { price: true },
