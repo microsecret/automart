@@ -113,7 +113,7 @@ export default async function NewsDetailPage({ params }: PageProps) {
     news.sourceKey?.startsWith("lewheel-editor:") && news.sourceUrl &&
     /^https:\/\/www\.(?:theaa\.com|nhtsa\.gov)\//.test(news.sourceUrl) ? news.sourceUrl : undefined
   const models = headlineModels(news.title)
-  const topicSlugs = await articleTopics([...newsKeywords, ...models.map(m => m.label)]).catch(() => [])
+  const topicSlugs: string[] = await articleTopics([...newsKeywords, ...models.map(m => m.label)]).catch(() => [])
   const initialArticle: NewsArticle = {
     advice,
     topicSlugs,
