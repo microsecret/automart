@@ -28,8 +28,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   /* Универсальная позиция магазина хранит марку «Универсальная» и модель
      «—»: в заголовке выходило «…для Универсальная —». */
   const forVehicle = part.make && part.make !== "Универсальная" && part.make !== "Universal" ? ` для ${part.make}${part.model && part.model !== "—" ? ` ${part.model}` : ""}` : ""
-  const title = `${part.name}${forVehicle}`
-  const description = `${part.name}${forVehicle} в ${part.location}, цена ${part.price.toLocaleString("ru-RU")} ₽. Совместимость и фотографии.`
+  const price = part.price > 0 ? ` — ${part.price.toLocaleString("ru-RU")} ₽` : ""
+  const place = part.location ? `, ${part.location}` : ""
+  const title = `${part.name}${forVehicle}${place}${price}`
+  const description = `${part.name}${forVehicle} • объявление${place}${price}. Уточните совместимость по модели и году выпуска у продавца.`
   const canonical = `/listings/part/${id}`
   const images = parseImages(part.images)
   return {

@@ -103,8 +103,8 @@ export async function generateMetadata({ params }: { params: Promise<{ category:
   const countHint = summary.count > 0 ? ` ${summary.count} предложений от продавцов и магазинов.` : ""
 
   return buildSeoMetadata({
-    title: `Запчасти: ${lower} — купить новые и б/у`,
-    description: `${summary.label}: новые и контрактные запчасти по марке, модели и году.${countHint} Подбор по OEM-номеру, доставка по России.`,
+    title: `${summary.label} — подбор автозапчастей по марке и модели`,
+    description: `${summary.label} — ${summary.subcategories.slice(0, 3).join(", ") || "каталог деталей"}.${countHint} Сверьте год выпуска автомобиля и OEM-номер перед покупкой.`,
     canonical: `/parts-finder/${slug}`,
     keywords: [
       `${lower} купить`,

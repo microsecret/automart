@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { articleTitle, articleSummary, articleRevision } from "@/lib/news-topics"
 import { articleTopics } from "@/lib/news-tags"
 import type { Metadata } from "next"
@@ -159,6 +160,25 @@ export default async function NewsDetailPage({ params }: PageProps) {
         ],
       }) }} />
       <NewsDetailClient id={id} initialArticle={initialArticle} />
+      <ArticleRoutes headline={news.title} />
     </>
+  )
+}
+
+const relatedRoutes = [
+  [/из кореи|из китая|из японии|растамож|утильсбор|авто под заказ|аукцион/i, "/auctions", "Сравнить цены на авто под заказ"],
+  [/топлив|бензин|заправк|азс/i, "/services/fuel-map", "Посмотреть цены на топливо и очереди на АЗС"],
+  [/запчаст|аккумулятор|тормозн|амортизатор|фильтр|моторное масло/i, "/parts-finder", "Подобрать запчасти по артикулу или модели"],
+  [/вин-код|\bvin\b|истори[яию] авто|проверить машину/i, "/services/history-check", "Проверить автомобиль по VIN или госномеру"],
+  [/с пробегом|подержанн|вторичном рынке/i, "/category/cars", "Сравнить объявления о продаже автомобилей"],
+] as const
+
+function ArticleRoutes({ headline }: { headline: string }) {
+  const links = relatedRoutes.filter(([pattern]) => pattern.test(headline)).slice(0, 2)
+  if (!links.length) return null
+  return (
+    <nav aria-label="По теме статьи" style={{ maxWidth: 720, margin: "0 auto 32px", paddingInline: 16 }}>
+      {links.map(([, href, label]) => <p key={href}><Link href={href}>{label} →</Link></p>)}
+    </nav>
   )
 }

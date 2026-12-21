@@ -31,8 +31,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const name = `${found.brand.name} ${found.model}`
   return {
     ...buildSeoMetadata({
-      title: `Запчасти ${name} — каталог по узлам`,
-      description: `Каталог запчастей ${name}: двигатель, подвеска, тормоза, кузов, оптика и расходники. Предложения магазинов LeWheel.`,
+      title: `Запчасти для ${name} — подбор по узлам автомобиля`,
+      description: `Ищете запчасти для ${name}? Выберите двигатель, подвеску, тормоза, кузов или оптику. Перед покупкой уточните совместимость по году выпуска и артикулу.`,
       canonical: catalogHref(found.brand.name, found.model),
     }),
   }

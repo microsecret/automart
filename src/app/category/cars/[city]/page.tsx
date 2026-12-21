@@ -37,7 +37,7 @@ export async function generateMetadata({ params }: Props) {
   const { title, city, canonical, cars, prices } = await loadCity((await params).city)
   const meta = buildSeoMetadata({
     title, canonical,
-    description: `Легковые автомобили в ${cityInPrepositional(city)}${prices ? " от " + rub(prices.min) : ""}. Сравните цены, год выпуска и пробег. Посмотрите фотографии и свяжитесь с продавцом через LeWheel.`,
+    description: `Купить машину в ${cityInPrepositional(city)}${prices ? " от " + rub(prices.min) : ""}. Сравните цены, год выпуска и пробег. Перед покупкой б/у авто сверьте VIN с документами и проверьте историю машины.`,
   })
   if (cars.length < cityMinimum) meta.robots = { index: false, follow: true }
   return meta
@@ -81,7 +81,7 @@ export default async function CityCars({ params }: Props) {
           </Link>
         ))}
       </div>
-      <nav className={styles.actions} aria-label="Действия с автомобилями"><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link><Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></nav>
+      <nav className={styles.actions} aria-label="Действия с автомобилями"><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link><Link href="/auctions">Сравнить с авто под заказ</Link><Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></nav>
     </section>
   )
 }
