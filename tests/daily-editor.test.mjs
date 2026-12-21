@@ -70,3 +70,10 @@ test("market story preserves both published formats and falls back on incomplete
     }
   }
 })
+
+import { modelQuery } from "../scripts/editorial-core.mjs"
+test("suggestions use the model without a specific engine or transmission", () => {
+  assert.equal(modelQuery("Genesis G90 Gasoline 3.5 Turbo AWD"), "Genesis G90")
+  assert.equal(modelQuery("Toyota Land Cruiser 300 3.5"), "Toyota Land Cruiser 300")
+  assert.equal(modelQuery("BMW 3 Series"), "BMW 3 Series")
+})

@@ -1,11 +1,13 @@
 import Link from "next/link"
+import { headlineModels } from "@/lib/news-models"
+import { catalogHref } from "@/lib/parts-catalog"
 import { articleTitle, articleSummary, articleRevision } from "@/lib/news-topics"
 import { articleTopics } from "@/lib/news-tags"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { marketGuides } from "@/lib/market-guides"
 import { prisma } from "@/lib/prisma"
-import { makeSeoDescription, newsHref } from "@/lib/news"
+import { makeSeoDescription, newsHref, slugify } from "@/lib/news"
 import { absoluteUrl } from "@/lib/site-url"
 import { readNewsContentMetadata } from "@/lib/news-content"
 import NewsDetailClient, { type NewsArticle } from "./NewsDetailClient"
@@ -110,9 +112,11 @@ export default async function NewsDetailPage({ params }: PageProps) {
   const advice = !news.sourceChannel && news.slug?.startsWith("sovet-") &&
     news.sourceKey?.startsWith("lewheel-editor:") && news.sourceUrl &&
     /^https:\/\/www\.(?:theaa\.com|nhtsa\.gov)\//.test(news.sourceUrl) ? news.sourceUrl : undefined
+  const models = headlineModels(news.title)
+  const topicSlugs = await articleTopics([...newsKeywords, ...models.map(m => m.label)]).catch(() => [])
   const initialArticle: NewsArticle = {
     advice,
-    topicSlugs: await articleTopics(newsKeywords).catch(() => []),
+    topicSlugs,
     guideAvailable: !!guideSlug && (await marketGuides().catch(() => [])).some(g => g.slug === guideSlug),
     id: news.id,
     title: news.title,
@@ -160,6 +164,16 @@ export default async function NewsDetailPage({ params }: PageProps) {
         ],
       }) }} />
       <NewsDetailClient id={id} initialArticle={initialArticle} />
+      {models.length > 0 && (
+        <nav aria-label="По модели автомобиля" style={{ maxWidth: 720, margin: "16px auto", paddingInline: 16 }}>
+          {models.map(({ label, brand, model }) => (
+            <p key={label}>
+              {topicSlugs.includes(slugify(label)) && <><Link href={`/news/tema/${slugify(label)}`}>Все новости о {label}</Link> · </>}
+              <Link href={catalogHref(brand, model)}>Запчасти для {label}</Link>
+            </p>
+          ))}
+        </nav>
+      )}
       <ArticleRoutes headline={news.title} />
     </>
   )

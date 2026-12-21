@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { setTimeout as delay } from "node:timers/promises"
-import { issueDay, validTopic, fingerprint, rank, plan } from "./editorial-core.mjs"
+import { modelQuery, issueDay, validTopic, fingerprint, rank, plan } from "./editorial-core.mjs"
 
 import { desk, candidates, chief, scoreTip } from "./driver-desk.mjs"
 
@@ -34,28 +34,20 @@ async function external(url, options = {}) {
   return text
 }
 
-async function signals(query, phrase) {
+async function signals(query) {
   let hints = [], frequency = null
   try {
     const data = JSON.parse(await external("https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&gl=ru&q=" + encodeURIComponent(query)))
     if (Array.isArray(data[1])) hints = data[1].filter(s=>typeof s==="string").slice(0,10)
   } catch { console.warn("Autocomplete unavailable") }
-  if (process.env.YANDEX_WORDSTAT_TOKEN) {
-    try {
-      const data = JSON.parse(await external("https://api.wordstat.yandex.net/v1/topRequests", {
-        method: "POST", body: JSON.stringify({ phrase, regions: [225] }),
-        headers: { Authorization: "Bearer " + process.env.YANDEX_WORDSTAT_TOKEN, "Content-Type": "application/json;charset=utf-8" },
-      }))
-      const count = data.topRequests.find(q => q.phrase.toLowerCase() === phrase.toLowerCase())?.count
-      if (Number.isSafeInteger(count) && count >= 0) frequency = count
-    } catch { console.warn("Wordstat unavailable") }
-  }
   return { hints, frequency }
 }
 
 async function signalFor(t, trends) {
-  const { hints, frequency } = await signals(t.car,t.car+" цена")
-  return { ...t, demand: rank(t, trends, hints, frequency ?? 0) }
+  const query = modelQuery(t.car)
+  const { hints } = await signals(query)
+  const demand = rank({ ...t, car: query }, trends, hints)
+  return { ...t, demand: { ...demand, query, frequency: null } }
 }
 
 async function generate(p) {
@@ -97,9 +89,9 @@ async function issue(kind) {
   const shortlist = []
   for (const t of topics.slice(0,6)) {
     shortlist.push(await signalFor(t,trends))
-    await delay(process.env.YANDEX_WORDSTAT_TOKEN ? 1100 : 300)
+    await delay(500)
   }
-  console.log("Demand", { trends:trends.length, suggestions:shortlist.filter(t=>t.demand.intent).length, wordstat:!!process.env.YANDEX_WORDSTAT_TOKEN })
+  console.log("Demand", { trends:trends.length, suggestions:shortlist.filter(t=>t.demand.intent).length, models:shortlist.map(t=>t.demand.query) })
   const ranked = shortlist.sort((a,b)=>priority(a,b) || b.demand.score-a.demand.score)
   const reserve = topics.slice(6).map(t => ({ ...t, demand: rank(t,trends) }))
   for (const topic of [...ranked, ...reserve]) {
@@ -151,9 +143,9 @@ async function driver() {
   for (const t of remaining.slice(0,12)) {
     const related = desk.filter(other=>other.tag===t.tag).map(other=>"/news/sovet-"+other.id)
     const visits = traffic.reduce((n,row)=>n+(related.includes(row.path)?row._count._all:0),0)
-    const {hints,frequency} = await signals(t.query,t.query)
+    const {hints,frequency} = await signals(t.query)
     shortlist.push({...t,demand:scoreTip(t,hints,frequency,visits)})
-    await delay(process.env.YANDEX_WORDSTAT_TOKEN ? 1100 : 300)
+    await delay(500)
   }
   shortlist.sort((a,b)=>b.demand.score-a.demand.score)
   console.log("Driver demand",shortlist.map(t=>[t.id,t.demand.intent,t.demand.frequency,t.demand.visits]))

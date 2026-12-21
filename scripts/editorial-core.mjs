@@ -124,3 +124,10 @@ export function plan(r, kind) {
   }
   return { choices, prompt, grammar, render }
 }
+
+// Shorten only the search seed, never the vehicle identity in an article.
+export function modelQuery(car) {
+  const clean = car.trim().replace(/\s+/g, " ")
+  const short = clean.split(/\s+(?:gasoline|diesel|hybrid|electric|бензин|дизель|awd|fwd|rwd|\d[.,]\d+(?:t|l)?)(?=\s|$)/i)[0]
+  return short.includes(" ") ? short : clean
+}

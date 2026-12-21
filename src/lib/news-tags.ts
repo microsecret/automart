@@ -1,16 +1,21 @@
+import { headlineModels } from "./news-models"
 import { cache } from "react"
 import { prisma } from "@/lib/prisma"
 import { slugify } from "./news"
 import { parseNewsTags, buildTopicIndex } from "./news-topics"
 export { parseNewsTags, type NewsTag } from "./news-topics"
 
+function topicTags(row: { title: string; tags: string | null }) {
+  return [...parseNewsTags(row.tags), ...headlineModels(row.title).map(m => m.label)]
+}
+
 async function loadTopics() {
   const rows = await prisma.news.findMany({
     where: { publishedAt: { lte: new Date() } },
-    select: { id: true, tags: true },
+    select: { id: true, tags: true, title: true },
     orderBy: [{ publishedAt: "desc" }, { id: "asc" }],
   })
-  return buildTopicIndex(rows)
+  return buildTopicIndex(rows.map(row => ({ id: row.id, tags: JSON.stringify(topicTags(row)) })))
 }
 
 let pending: ReturnType<typeof loadTopics> | undefined
@@ -59,7 +64,7 @@ export async function listNewsByTag(slug: string) {
   })
   return {
     tag: entry.tag,
-    articles: articles.filter(row => parseNewsTags(row.tags).some(t => slugify(t) === slug)),
+    articles: articles.filter(row => topicTags(row).some(t => slugify(t) === slug)),
   }
 }
 

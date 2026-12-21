@@ -63,6 +63,15 @@ def plan():
         ("Модели", ["купить "+m for m in models]),
         ("Совместимость", ["запчасти "+m for m in models]),
     ]
+    common = ("тормозные колодки|тормозные диски|фары|задний фонарь|амортизаторы|передний бампер|задний бампер|капот|зеркала|крыло переднее|лобовое стекло|салонный фильтр|размер шин|колёсные диски|коврики|подшипник ступицы|стойки стабилизатора|зимние шины|летние шины|щётки стеклоочистителя").split("|")
+    questions = "сколько стоит|как выбрать|что проверить при покупке|цены на вторичном рынке|какой пробег у|новости|комплектации|сравнение поколений|размеры|цена с пробегом".split("|")
+    local = "продать машину|подать объявление о продаже авто|купить мотоцикл|купить грузовик|купить спецтехнику|авто из кореи|авто из японии|авто из китая|купить аккумулятор|азс на карте|цена аи 92|цена аи 95|цена дизельного топлива".split("|")
+    themes += [
+        ("Деталь и модель", [part+" "+m for part in common for m in models]),
+        ("Вопросы о модели", [q+" "+m for q in questions for m in models]),
+        ("Детали по городам", [part+" "+city for part in common for city in cities]),
+        ("Услуги и транспорт", [term+" "+city for term in local for city in cities]),
+    ]
     terms = ["купить авто", "автозапчасти", "авто под заказ", "доска объявлений авто", "цены на бензин", "проверка авто", "купить авто с пробегом", "подбор запчастей"]
     for label, places in [("Город", ["Уфа", "Казань"]+cities), ("Регион", regions), ("Населённый пункт", towns)]:
         places = list(dict.fromkeys(places))
@@ -76,11 +85,12 @@ def plan():
 
 def collect(dest):
     dest.mkdir(parents=True, exist_ok=True)
-    with (dest / "plan.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+    with (dest / "plan.tmp").open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream, delimiter=";")
         writer.writerow(["Тема", "Гипотеза", "Вордстат без фильтра региона"])
         for label, phrase in plan():
             writer.writerow([label, phrase, "https://wordstat.yandex.ru/?"+urlencode({"pageType":"top-queries","query":phrase})])
+    (dest / "plan.tmp").replace(dest / "plan.csv")
 
 
 if __name__ == "__main__":
