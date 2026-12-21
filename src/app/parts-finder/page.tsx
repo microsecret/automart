@@ -5,7 +5,8 @@ import { Suspense, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import useSWR from "swr"
-import { Button, Center, Checkbox, Drawer, Loader, Pagination, Select, TextInput, UnstyledButton } from "@mantine/core"
+import { CITY_COORDINATES } from "@/lib/cities"
+import { Autocomplete, Button, Center, Checkbox, Drawer, Loader, Pagination, Select, TextInput, UnstyledButton } from "@mantine/core"
 import { IconAdjustmentsHorizontal, IconArrowRight, IconSearch, IconX } from "@tabler/icons-react"
 import { PART_SUBCATEGORIES, PART_TYPES } from "@/lib/constants"
 import { getBrandsByCategory, getModels } from "@/lib/catalog"
@@ -100,6 +101,9 @@ function PartsContent() {
   const subcategory = partType && (PART_SUBCATEGORIES[partType] || []).includes(params.get("subcategory") || "") ? params.get("subcategory") : null
   const group = (groupKey ? PRODUCT_GROUP_BY_KEY.get(groupKey) : null) ?? productGroupBySubcategory(subcategory)
   const department = (group?.department ?? (DEPARTMENTS.some((item) => item.key === params.get("dept")) ? params.get("dept") : null)) as DepartmentKey | null
+  const city = params.get("city") || ""
+  const [place, setPlace] = useState(city)
+  useEffect(() => { setPlace(city) }, [city])
   const make = params.get("make")
   const model = params.get("model")
   const brands = list(params.get("brand"))
@@ -132,7 +136,7 @@ function PartsContent() {
     query.delete("dept")
     return query.toString()
   }, [key, make])
-  const { data, error, isLoading, mutate } = useSWR<PartsResponse>(`/api/parts?${apiQuery}`, fetchJson, { keepPreviousData: true })
+  const { data, error, isLoading, mutate } = useSWR<PartsResponse>(`/api/parts?${apiQuery}`, fetchJson, { keepPreviousData: false })
 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [showAllBrands, setShowAllBrands] = useState(false)
@@ -143,6 +147,7 @@ function PartsContent() {
   }
 
   const activeChips: Array<{ label: string; clear: Record<string, string | null> }> = [
+    ...(city ? [{ label: city, clear: { city: null } }] : []),
     ...(make ? [{ label: `${make}${model ? ` ${model}` : ""}`, clear: { make: null, model: null } }] : []),
     ...brands.map((brand) => ({ label: brand, clear: { brand: brands.filter((item) => item !== brand).join(",") || null } })),
     ...(params.get("priceFrom") || params.get("priceTo") ? [{ label: `Цена ${params.get("priceFrom") ? `от ${params.get("priceFrom")}` : ""}${params.get("priceTo") ? ` до ${params.get("priceTo")}` : ""} ₽`, clear: { priceFrom: null, priceTo: null } }] : []),
@@ -164,7 +169,7 @@ function PartsContent() {
   const parts = data?.parts ?? []
   const total = data?.pagination?.total ?? 0
   const catalogEmpty = data ? (data.pagination.catalogTotal ?? total) === 0 : false
-  const searching = Boolean(params.get("q") || make || partType || group)
+  const searching = Boolean(city || params.get("q") || make || partType || group)
   const title = group?.label ?? (partType ? PART_TYPES.find((item) => item.value === partType)?.label : null) ?? (params.get("q") ? `Поиск: «${params.get("q")}»` : "Запчасти и автотовары")
   const departmentLabel = department ? DEPARTMENTS.find((item) => item.key === department)?.label : null
   const categorySlug = partType && !group ? partCategorySlug(partType) : null
@@ -172,6 +177,14 @@ function PartsContent() {
   const filters = (
     <div className={styles.filters}>
       <section className={styles.filterSection}>
+        <h3>Населённый пункт</h3>
+        <Autocomplete aria-label="Город или посёлок" placeholder="Например, Уфа" data={Object.keys(CITY_COORDINATES)}
+          limit={8} maxLength={160} value={place} onChange={setPlace}
+          onOptionSubmit={(value) => update({ city: value })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.currentTarget.getAttribute("aria-activedescendant")) update({ city: place.trim() || null })
+          }} />
+        {place.trim() !== city && <Button variant="light" size="xs" onClick={() => update({ city: place.trim() || null })}>Применить</Button>}
         <h3>Автомобиль</h3>
         <Select placeholder="Марка" data={CAR_BRANDS} searchable clearable value={make} onChange={(value) => update({ make: value, model: null })} size="sm" />
         <Select placeholder={make ? "Любая модель" : "Сначала марка"} data={make ? getModels(make, "cars") : []} searchable clearable disabled={!make} value={model} onChange={(value) => update({ model: value })} size="sm" />
@@ -318,7 +331,7 @@ function PartsContent() {
             </Button>
             {/* Подписка на раздел с фильтрами: магазины подключаются, и
                 «сообщить о поступлении» превращает пустую страницу в спрос. */}
-            {searching && <SaveSearchButton scope="PARTS" suggestedTitle={[group?.label, make, model, brands.join(", ")].filter(Boolean).join(" · ") || undefined} />}
+            {searching && <SaveSearchButton scope="PARTS" suggestedTitle={[city, group?.label || subcategory, make, model, brands.join(", ")].filter(Boolean).join(" · ") || undefined} />}
             <nav className={catalog.articleSort} aria-label="Сортировка">
               {SORTS.map((item) => (
                 <button key={item.value} type="button" className={styles.sortButton} aria-current={sort === item.value ? "true" : undefined} onClick={() => update({ sort: item.value === "newest" ? null : item.value })}>
@@ -377,7 +390,7 @@ function PartsContent() {
                       : "Попробуйте другой запрос или выберите машину в каталоге по маркам."}
                   </p>
                   <div className={styles.emptyActions}>
-                    <SaveSearchButton scope="PARTS" suggestedTitle={[group?.label, make, model].filter(Boolean).join(" · ") || undefined} />
+                    <SaveSearchButton scope="PARTS" suggestedTitle={[city, group?.label || subcategory, make, model].filter(Boolean).join(" · ") || undefined} />
                     <Link href="/sell" className={catalog.sellerButton}>{group ? `Продаёте ${group.label.toLowerCase()}? Откройте магазин` : "Открыть магазин"}</Link>
                     <Link href="/catalogs" className={styles.secondaryLink}>Каталог по маркам</Link>
                   </div>

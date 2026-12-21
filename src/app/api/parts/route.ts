@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client"
 import { PART_AVAILABILITY_TYPES, PART_CONDITIONS, PART_SUBCATEGORIES, PART_TYPES, SELLER_TYPES } from "@/lib/constants"
 import { parseMarketplaceImages } from "@/lib/media-url"
 import { getClientIp, rateLimit, rateLimitHeaders } from "@/lib/rate-limit"
+import { partTerms } from "@/lib/part-intents"
 import { normalizeListingCity } from "@/lib/listing-city"
 import { PRODUCT_GROUP_BY_KEY, productGroupBySubcategory, summarizeAttributes } from "@/lib/product-groups"
 import { attributeFilters, loadFacets } from "@/lib/part-facets"
@@ -86,6 +87,8 @@ export async function GET(request: NextRequest) {
       ],
     }
     const and: Prisma.PartWhereInput[] = []
+    const city = normalizeListingCity(sp.get("city"))
+    if (city) where.location = city
 
     const minPrice = priceFrom ? Number.parseInt(priceFrom, 10) : undefined
     const maxPrice = priceTo ? Number.parseInt(priceTo, 10) : undefined
@@ -118,7 +121,7 @@ export async function GET(request: NextRequest) {
            латиницы, поэтому «фара» не находила «Фара». Номера OEM уже
            приводятся к общему виду отдельно — им развороты не нужны. */
         OR: [
-          ...containsAnyCase("name", q),
+          ...partTerms(q).flatMap(term => containsAnyCase("name", term)),
           ...containsAnyCase("description", q),
           ...containsAnyCase("keywords", q),
           { oemNumber: { contains: q } },

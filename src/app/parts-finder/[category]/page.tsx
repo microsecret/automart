@@ -2,6 +2,8 @@ import type { Metadata } from "next"
 import type { CSSProperties } from "react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { partMarkets } from "@/lib/part-local"
+import { PUBLIC_PART_WHERE } from "@/lib/parts-catalog-offers"
 import { prisma } from "@/lib/prisma"
 import { absoluteUrl } from "@/lib/site-url"
 import { buildSeoMetadata } from "@/lib/seo-metadata"
@@ -74,7 +76,7 @@ async function loadCategory(slug: string): Promise<CategorySummary | null> {
   if (!label) return null
 
   const count = await prisma.part.count({
-    where: { partType, listings: { some: { status: "ACTIVE", deletedAt: null } } },
+    where: { ...PUBLIC_PART_WHERE, partType },
   })
 
   return {
@@ -122,6 +124,7 @@ export default async function PartCategoryPage({ params }: { params: Promise<{ c
   if (!summary) notFound()
 
   const lower = summary.label.toLocaleLowerCase("ru-RU")
+  const markets = await partMarkets(summary.partType)
   const others = partCategoriesWithPages().filter((row) => row.slug !== summary.slug)
   const artworkKind = summary.partType.toLowerCase()
 
@@ -165,6 +168,14 @@ export default async function PartCategoryPage({ params }: { params: Promise<{ c
         </Link>
       </p>
 
+      {markets.length > 0 && (
+        <nav aria-label="Предложения по городам">
+          <h2 className="part-category__subtitle">Запчасти по городам</h2>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+            {markets.map(m => <Link prefetch={false} key={m.href} href={m.href}>{m.city} · {m.count}</Link>)}
+          </div>
+        </nav>
+      )}
       {summary.subcategories.length > 0 && (
         <section>
           <h2 className="part-category__subtitle">Что ищут в этой категории</h2>

@@ -57,3 +57,17 @@ test("подписка на запчасти: фильтры раздела и �
   assert.equal(query, "a_base=H7&a_power=50..60&availability=IN_STOCK&brand=Philips&group=bulbs")
   assert.equal(savedSearchHref("PARTS", query), `/parts-finder?${query}`)
 })
+
+import { partTerms } from "../src/lib/part-intents.ts"
+test("city and part filters survive a subscription round trip", () => {
+  const query = normalizeSavedSearchQuery("city=Санкт-Петербург&partType=BRAKES&subcategory=Диски+тормозные", "PARTS")
+  const params = new URLSearchParams(query)
+  assert.equal(params.get("city"), "Санкт-Петербург")
+  assert.equal(params.get("subcategory"), "Диски тормозные")
+  assert.equal(params.get("partType"), "BRAKES")
+})
+test("aliases apply to complete part phrases only", () => {
+  assert.ok(partTerms("Рейка рулевая").includes("рулевая рейка"))
+  assert.ok(partTerms("Тормозные диски").includes("диски тормозные"))
+  assert.deepEqual(partTerms("Диск сцепления"), ["Диск сцепления"])
+})

@@ -81,7 +81,7 @@ export default async function CityCars({ params }: Props) {
           </Link>
         ))}
       </div>
-      <nav className={styles.actions} aria-label="Действия с автомобилями"><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link><Link href="/auctions">Сравнить с авто под заказ</Link><Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></nav>
+      <nav className={styles.actions} aria-label="Действия с автомобилями"><Link href={`/category/cars?city=${encodeURIComponent(city)}`}>Все авто и фильтры</Link><Link href={"/parts-finder?city=" + encodeURIComponent(city)}>Запчасти в {cityInPrepositional(city)}</Link><Link href="/auctions">Сравнить с авто под заказ</Link><Link href="/services/history-check">Проверить авто по VIN или госномеру</Link></nav>
     </section>
   )
 }

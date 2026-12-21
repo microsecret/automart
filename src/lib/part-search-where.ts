@@ -1,7 +1,9 @@
 import type { Prisma } from "@prisma/client"
 import { containsAnyCase } from "@/lib/search-terms"
 import { PUBLIC_PART_WHERE } from "@/lib/parts-catalog-offers"
-import { PRODUCT_GROUP_BY_KEY } from "@/lib/product-groups"
+import { normalizeListingCity } from "@/lib/listing-city"
+import { partTerms } from "@/lib/part-intents"
+import { PRODUCT_GROUP_BY_KEY, productGroupBySubcategory } from "@/lib/product-groups"
 import { attributeFilters } from "@/lib/part-facets"
 
 const list = (value: string | null) => Array.from(new Set((value || "").split(",").map((item) => item.trim()).filter(Boolean)))
@@ -18,15 +20,17 @@ export function partsWhereFromQuery(query: string): Prisma.PartWhereInput {
   const params = new URLSearchParams(query)
   const and: Prisma.PartWhereInput[] = [PUBLIC_PART_WHERE]
 
-  const group = PRODUCT_GROUP_BY_KEY.get(params.get("group") || "")
-  if (group) {
+  const city = normalizeListingCity(params.get("city"))
+  if (city) and.push({ location: city })
+  const group = PRODUCT_GROUP_BY_KEY.get(params.get("group") || "") ?? productGroupBySubcategory(params.get("subcategory"))
+  if (group && params.get("group")) {
     and.push({ OR: [{ productGroup: group.key }, { subcategory: group.subcategory }] })
-    and.push(...attributeFilters(group, params))
   }
+  if (group) and.push(...attributeFilters(group, params))
   const partType = params.get("partType")
   if (partType) and.push({ partType })
   const subcategory = params.get("subcategory")
-  if (subcategory) and.push({ subcategory })
+  if (subcategory && !(params.get("group") && group)) and.push({ subcategory: { contains: subcategory } })
 
   const make = params.get("make")
   const model = params.get("model")
@@ -63,9 +67,12 @@ export function partsWhereFromQuery(query: string): Prisma.PartWhereInput {
     const compact = q.toUpperCase().replace(/[^A-Z0-9А-ЯЁ]/g, "")
     and.push({
       OR: [
-        ...containsAnyCase("name", q),
-        { oemNumber: { contains: q.toUpperCase() } },
-        ...(compact.length >= 3 ? [{ crossReferences: { some: { normalizedNumber: { contains: compact } } } }] : []),
+        ...partTerms(q).flatMap(term => containsAnyCase("name", term)),
+        ...containsAnyCase("description", q),
+        ...containsAnyCase("keywords", q),
+        { oemNumber: { contains: q } },
+        { compatibility: { some: { OR: [...containsAnyCase("make", q), ...containsAnyCase("model", q)] } } },
+        ...(compact.length > 0 ? [{ crossReferences: { some: { normalizedNumber: { contains: compact } } } }] : []),
       ] as Prisma.PartWhereInput["OR"],
     })
   }

@@ -25,7 +25,7 @@ const AUCTION_PARAMS = new Set([
 
 /** Параметры поиска запчастей; характеристики группы — a_<ключ>. */
 const PART_PARAMS = new Set([
-  "q", "group", "partType", "subcategory", "make", "model", "brand",
+  "q", "city", "group", "partType", "subcategory", "make", "model", "brand",
   "priceFrom", "priceTo", "availability", "conditions",
 ])
 const PART_ATTRIBUTE_PARAM = /^a_[a-zA-Z]{2,30}$/

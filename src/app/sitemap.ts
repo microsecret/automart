@@ -4,6 +4,7 @@ import { marketGuides } from "@/lib/market-guides"
 import { MetadataRoute } from "next"
 import { prisma } from "@/lib/prisma"
 import { newsHref } from "@/lib/news"
+import { partMarkets } from "@/lib/part-local"
 import { carCities } from "@/lib/car-cities"
 import { getSiteUrl } from "@/lib/site-url"
 import { buildPublicAuctionPolicy } from "@/lib/auction-public-catalog"
@@ -90,10 +91,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
      содержимое, он справедливо сочтёт мусорными и понизит весь сайт. Когда
      раздел наполнится, они появятся в карте сами. */
   try {
+    for (const market of await partMarkets()) {
+      pages.push({ url: baseUrl + market.href, changeFrequency: "daily", priority: 0.7 })
+    }
     const partCounts = await prisma.part.groupBy({
       by: ["partType"],
       _count: { _all: true },
-      where: { listings: { some: { status: "ACTIVE", deletedAt: null } } },
+      where: PUBLIC_PART_WHERE,
     })
     for (const row of partCounts) {
       if (!row.partType || row._count._all < 1) continue
