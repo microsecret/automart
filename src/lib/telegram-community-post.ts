@@ -5,12 +5,6 @@ export function communityChatUrl(chat: { username?: string; invite_link?: string
   return invite && /^https:\/\/t\.me\/(?:\+[A-Za-z0-9_-]+|joinchat\/[A-Za-z0-9_-]+)$/.test(invite) ? invite : null
 }
 
-export function communityIntervalMs(override?: string): number {
-  const configured = Number(override)
-  const minimum = 6 * 60 * 60 * 1000
-  return Number.isFinite(configured) && configured >= minimum ? configured : minimum
-}
-
 export function buildCommunityPost(input: { title?: string | null; chatUrl: string; siteUrl: string; botUsername?: string | null }) {
   let title = ""
   for (const point of input.title || "Наш автомобильный чат") {
@@ -22,7 +16,7 @@ export function buildCommunityPost(input: { title?: string | null; chatUrl: stri
     `🚘 <b>${title} — больше полезных связей для автомобилистов</b>`, "",
     "Продаёте автомобиль, ищете запчасть или хотите спросить совета? Расскажите о нашем чате знакомым.", "",
     "🤝 Пригласите друга — вместе проще найти покупателя, нужную деталь и опытного собеседника.",
-    "📝 Объявления в чате можно размещать бесплатно после авторизации в боте.", "",
+    "📝 Чтобы разместить объявление, пройдите авторизацию в боте.", "",
     "<b>Нажмите «Рассказать другу»</b> и отправьте приглашение тому, кому пригодится именно этот чат.",
   ].join("\n")
   const keyboard = { inline_keyboard: [

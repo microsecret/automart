@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { telegramApi, telegramPhotoApi } from "@/lib/telegram"
 import { scheduleTelegramMessageCleanup } from "@/lib/telegram-message-cleanup"
 import { activatePublicationOrder, recordPublication } from "./publication-access"
-import { chatCity, ledgerScope, publicationCities, type PublicationCity, PUBLICATION_ACCESS_PATH, publicationAccessEnabled } from "./publication-plans"
+import { chatCity, PUBLICATION_PLANS, ledgerScope, publicationCities, type PublicationCity, PUBLICATION_ACCESS_PATH, publicationAccessEnabled } from "./publication-plans"
 
 const site = "https://lewheel.ru"
 function noticeContent(city: PublicationCity) {
@@ -82,6 +82,7 @@ async function isChatAdmin(chatId: string, userId: string) {
 }
 
 export async function moderateCityPublication(input: {
+  mention: string
   eligible: () => Promise<boolean>
   chatId: string; userId: string; messageId: number; sentAt?: number; album?: string; text?: string; anonymousAdmin: boolean
 }) {
@@ -105,7 +106,7 @@ export async function moderateCityPublication(input: {
   await telegramApi("deleteMessage", { chat_id: input.chatId, message_id: input.messageId }).catch(error => {
     if (!/message to delete not found/i.test(String(error))) throw error
   })
-  const noticeKey = `notice:${input.chatId}:${input.userId}:${Math.floor(Date.now() / 3_600_000)}`
+  const noticeKey = `notice:${input.chatId}:${input.userId}:${Math.floor(result.usedAt.getTime() / 3_600_000)}`
   const locked = await prisma.$executeRaw`
       INSERT INTO "PublicationUse" ("key", "scope", "subject", "usedAt", "allowed", "free")
       VALUES (${noticeKey}, 'notice', ${input.userId}, ${new Date()}, false, false)
@@ -113,10 +114,26 @@ export async function moderateCityPublication(input: {
   `
   if (locked) {
     const available = result.retryAt?.toLocaleString("ru-RU", { timeZone: "Europe/Moscow", dateStyle: "short", timeStyle: "short" })
-    const note = `🚗 <b>Лимит объявлений в чате исчерпан</b>\n${available ? `Текущий лимит действует до ${available} МСК.\n` : ""}Проверьте остаток пакета в разделе «Оплаты и тарифы».\n\n${caption}`
-    void sendCityNotice(city, buttons, note)
-      .then(sent => scheduleTelegramMessageCleanup(input.chatId, sent.message_id))
-      .catch(error => console.error("City notice:", error instanceof Error ? error.name : "UnknownError"))
+    const note = [
+      '🚗 ' + input.mention + ', <b>объявление удалено</b>.',
+      result.free
+        ? 'Вы уже использовали бесплатное размещение в этом чате. Доступно одно объявление раз в 30 дней.'
+        : 'Лимит публикаций по вашему пакету исчерпан.',
+      available ? 'Повторите попытку после ' + available + ' МСК.' : '',
+      result.free
+        ? 'Можно купить пакет на <b>30 дней от ' + PUBLICATION_PLANS.chat1.rub + ' ₽</b>. На выбор 1, 3 или 5 объявлений в сутки.'
+        : 'Проверьте срок пакета и остаток в разделе «Оплаты и тарифы».',
+      '⏳ Уведомление исчезнет через 5 минут.',
+    ].filter(Boolean).join('\n\n')
+    try {
+      const sent = await telegramApi<{ message_id: number }>("sendMessage", {
+        chat_id: input.chatId, text: note, parse_mode: "HTML",
+        reply_markup: { inline_keyboard: buttons.inline_keyboard.slice(1) },
+      })
+      await scheduleTelegramMessageCleanup(input.chatId, sent.message_id, Date.now() + 300_000)
+    } catch (error) {
+      console.error("City notice:", error instanceof Error ? error.name : "UnknownError")
+    }
   }
   return true
 }

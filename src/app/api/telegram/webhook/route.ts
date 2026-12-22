@@ -137,9 +137,16 @@ const VEHICLE_REPORTS_CHAT_URL = "https://t.me/autoproverka"
  * сообщение, чаще всего выбирает машину — ему полезнее увидеть отчёты, чем
  * просто требование зарегистрироваться.
  */
-function registrationKeyboard(chatUsername?: string) {
+function registrationKeyboard(chatUsername?: string, authorizationOnly = false) {
   const startUrl = getBotStartUrl()
   if (!startUrl) return undefined
+  if (authorizationOnly) return {
+    inline_keyboard: [
+      [{ text: "🔐 Пройти авторизацию", url: startUrl }],
+      [{ text: "📲 Мини‑апп", url: "https://t.me/" + getTelegramBotUsername() + "?startapp" },
+       { text: "🌐 Регистрация на сайте", url: absoluteUrl("/auth/signup") }],
+    ],
+  }
   const createUrl = getBotCreateUrl()
   const shareUrl = moderationShareUrl(chatUsername, getTelegramBotUsername() ?? undefined)
   return {
@@ -478,7 +485,7 @@ async function handleMessage(message: TelegramMessage) {
       const sentMessage = await telegramApi<TelegramSentMessage>("sendMessage", {
         chat_id: chatId,
         text: allowed
-          ? enabled ? "✅ <b>Новости LeWheel включены.</b> Полезный обзор сервиса будет выходить не чаще одного раза в 8 часов." : "🔕 <b>Новости LeWheel отключены для этого чата.</b> Включить снова можно командой /promo_on."
+          ? enabled ? "✅ <b>Новости LeWheel включены.</b> Приглашение для друзей выходит раз в день в обед." : "🔕 <b>Новости LeWheel отключены для этого чата.</b> Включить снова можно командой /promo_on."
           : "⚠️ Управлять рассылкой LeWheel могут только администраторы этого чата.",
         parse_mode: "HTML",
       })
@@ -813,13 +820,13 @@ async function handleMessage(message: TelegramMessage) {
       await telegramApi("deleteMessage", { chat_id: chatId, message_id: message.message_id })
       wasDeleted = true
     } catch (error) {
-      console.error("Telegram message deletion failed:", error)
+      if (!/message to delete not found/i.test(String(error))) console.error("Telegram message deletion failed:", error)
     }
     if (wasDeleted && canSendModerationNotice(chatId, telegramId)) {
       const userMention = telegramUserMention(message.from)
       const sentMessage = await sendBrandedMessage(chatId,
         moderationAuthorizationText(userMention, pendingStep),
-        registrationKeyboard(message.chat.username), true)
+        registrationKeyboard(message.chat.username, true), true)
       await scheduleTemporarySystemMessage(chatId, sentMessage)
     }
   }
@@ -878,8 +885,9 @@ export async function POST(request: NextRequest) {
     const anonymousAdmin = String(message.sender_chat?.id) === String(message.chat.id)
     if ((!message.from.is_bot || anonymousAdmin) && await moderateCityPublication({
       chatId: String(message.chat.id), userId: String(message.from.id), messageId: message.message_id,
+      mention: telegramUserMention(message.from),
       eligible: async () => {
-        if (!await canModerateTelegramChat(String(message.chat.id))) return true
+        if (!await canModerateTelegramChat(String(message.chat.id))) return false
         if (isChannelForward(message)) return false
         return isTelegramUserRegistered(await getTelegramUser(String(message.from!.id)))
       },

@@ -2,20 +2,11 @@ import { prisma } from "@/lib/prisma"
 import { absoluteUrl } from "@/lib/site-url"
 import { getTelegramBotUsername, isTelegramChatAdministrator, telegramApi, telegramPhotoApi } from "@/lib/telegram"
 import { readLocalPhotos, photoMime } from "@/lib/telegram-photo-files"
-import { buildCommunityPost, communityChatUrl, communityIntervalMs } from "@/lib/telegram-community-post"
-import { readFile } from "node:fs/promises"
-import path from "node:path"
-import { buildPromotionOfferPost } from "@/lib/chat-promotion-post"
-import { getChatNetworkStats } from "@/lib/chat-network-stats"
-import { CHAT_PROMOTION_OPTIONS, PROMOTION_PAYMENT_SUPPORT } from "@/lib/promotion-tariffs"
-import { yookassaConfig } from "@/lib/yookassa"
+import { buildCommunityPost, communityChatUrl } from "@/lib/telegram-community-post"
+import { publicationCities } from "@/lib/publication-plans"
 
 const PROMO_BATCH_SIZE = 20
 type SentMessage = { message_id: number; photo?: Array<{ file_id: string }> }
-const PROMOTION_IMAGE = path.join(process.cwd(), "public", "images", "telegram", "promo-chats-week.jpg")
-const PROMOTION_OFFER_INTERVAL_MS = 8 * 60 * 60 * 1000
-const PROMOTION_OFFER_BATCH_SIZE = 4
-
 export async function registerTelegramGroup(chat: { id: number | string; type: string; title?: string }) {
   if (chat.type !== "group" && chat.type !== "supergroup") return
   await prisma.telegramChat.upsert({
@@ -31,76 +22,17 @@ export async function setTelegramChatMarketing(chatId: string, enabled: boolean)
   })
 }
 
-async function processPromotionOffers() {
-  if (!yookassaConfig() && !process.env.STRIPE_SECRET_KEY) return null
-  const botUsername = getTelegramBotUsername()
-  if (!botUsername) return null
-
-  const eligible = { active: true, marketingEnabled: true }
-  const cutoff = new Date(Date.now() - PROMOTION_OFFER_INTERVAL_MS)
-  const chats = await prisma.telegramChat.findMany({
-    where: { ...eligible, OR: [{ lastPromotionOfferAt: null }, { lastPromotionOfferAt: { lte: cutoff } }] },
-    orderBy: [{ lastPromotionOfferAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, lastPromotionOfferAt: true },
-    take: PROMOTION_OFFER_BATCH_SIZE,
-  })
-  if (!chats.length) return null
-
-  const image = await readFile(PROMOTION_IMAGE).catch(() => null)
-  if (!image) return null
-  const network = await getChatNetworkStats().catch(() => null)
-  const post = buildPromotionOfferPost({
-    siteUrl: absoluteUrl("/"),
-    chatCount: network?.chats ?? await prisma.telegramChat.count({ where: eligible }),
-    audience: network?.members && network.checkedAt
-      ? { members: network.members, checkedAt: network.checkedAt } : undefined,
-    botUsername,
-    supportUsername: PROMOTION_PAYMENT_SUPPORT,
-    plans: CHAT_PROMOTION_OPTIONS,
-  })
-  const replyMarkup = { inline_keyboard: post.buttons.map((button) => [button]) }
-  const result = { kind: "promotion", due: chats.length, delivered: 0, failed: 0, skipped: 0 }
-  let fileId: string | undefined
-  for (const chat of chats) {
-    const claimed = await prisma.telegramChat.updateMany({
-      where: { id: chat.id, ...eligible, lastPromotionOfferAt: chat.lastPromotionOfferAt },
-      data: { lastPromotionOfferAt: new Date(), lastPromotionOfferMessage: null },
-    })
-    if (claimed.count !== 1) continue
-    try {
-      if (!(await isTelegramChatAdministrator(chat.id))) {
-        result.skipped += 1
-        continue
-      }
-      const sent = await telegramPhotoApi<SentMessage>({
-        chat_id: chat.id, parse_mode: "HTML", caption: post.caption,
-        disable_notification: true, reply_markup: replyMarkup,
-        ...(fileId ? { photo: fileId } : {}),
-      }, {
-        uploads: fileId ? [] : [{ field: "photo", filename: "promo-chats-week.jpg", contentType: "image/jpeg", data: image }],
-      })
-      fileId = sent.photo?.at(-1)?.file_id || fileId
-      await prisma.telegramChat.update({
-        where: { id: chat.id },
-        data: { lastPromotionOfferMessage: sent.message_id },
-      })
-      result.delivered += 1
-    } catch {
-      // Telegram may have accepted a timed-out request. Keep the slot claimed.
-      result.failed += 1
-    }
-  }
-  console.info("[promotion-offer]", JSON.stringify(result))
-  return result
-}
-
+// The poller runs every minute. A calendar boundary avoids a drifting 24h interval.
 export async function processTelegramMarketingCampaign() {
-  const promotion = await processPromotionOffers()
-  if (promotion) return promotion
-
-  const dueBefore = new Date(Date.now() - communityIntervalMs(process.env.TELEGRAM_PROMO_INTERVAL_MS))
+  const now = new Date()
+  const hour = now.getUTCHours()
+  const empty = { due: 0, delivered: 0, failed: 0, skipped: 0 }
+  if (hour !== 7 && hour !== 9) return empty
+  // Noon in Ufa (UTC+5), otherwise noon Moscow time (UTC+3).
+  const id = hour === 7 ? publicationCities.ufa.chatId : { not: publicationCities.ufa.chatId }
+  const dueBefore = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0) - 1)
   const chats = await prisma.telegramChat.findMany({
-    where: { active: true, marketingEnabled: true, OR: [{ lastPromoAt: null }, { lastPromoAt: { lte: dueBefore } }] },
+    where: { id, active: true, marketingEnabled: true, OR: [{ lastPromoAt: null }, { lastPromoAt: { lte: dueBefore } }] },
     orderBy: [{ lastPromoAt: "asc" }, { createdAt: "asc" }], take: PROMO_BATCH_SIZE,
   })
   const image = process.env.COMMUNITY_INVITE_IMAGE?.trim() || ""
@@ -110,7 +42,9 @@ export async function processTelegramMarketingCampaign() {
   let photoFileId: string | undefined
   let delivered = 0, failed = 0, skipped = 0
   for (const chat of chats) {
+    if (chat !== chats[0]) await new Promise(resolve => setTimeout(resolve, 210))
     const claimedAt = new Date()
+    if (claimedAt.getUTCHours() !== hour || claimedAt.getTime() - now.getTime() >= 3600000) break
     const claimed = await prisma.telegramChat.updateMany({
       where: { id: chat.id, active: true, marketingEnabled: true, lastPromoAt: chat.lastPromoAt || null },
       data: { lastPromoAt: claimedAt },
@@ -125,7 +59,7 @@ export async function processTelegramMarketingCampaign() {
       const current = await prisma.telegramChat.findUnique({ where: { id: chat.id }, select: { active: true, marketingEnabled: true } })
       if (!current?.active || !current.marketingEnabled) { skipped += 1; continue }
       const post = buildCommunityPost({ title: chat.title, chatUrl, siteUrl: absoluteUrl("/"), botUsername: getTelegramBotUsername() })
-      const payload = { chat_id: chat.id, parse_mode: "HTML", reply_markup: post.keyboard }
+      const payload = { disable_notification: true, chat_id: chat.id, parse_mode: "HTML", reply_markup: post.keyboard }
       let sent: SentMessage
       if (imageData || photoFileId) {
         sent = await telegramPhotoApi<SentMessage>({ ...payload, caption: post.text, ...(photoFileId ? { photo: photoFileId } : {}) }, {

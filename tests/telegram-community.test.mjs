@@ -8,7 +8,7 @@ const compile = path => ts.transpileModule(readFileSync(new URL(path, import.met
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const builderUrl = encode(compile("../src/lib/telegram-community-post.ts"))
-const { communityChatUrl, communityIntervalMs, buildCommunityPost } = await import(builderUrl)
+const { communityChatUrl, buildCommunityPost } = await import(builderUrl)
 
 test("only the destination's public username or Telegram invite URL is shared", () => {
   assert.equal(communityChatUrl({ username: "my_car_chat", invite_link: "https://evil.example" }), "https://t.me/my_car_chat")
@@ -19,9 +19,7 @@ test("only the destination's public username or Telegram invite URL is shared", 
   assert.equal(communityChatUrl({}), null)
 })
 
-test("6h minimum survives invalid overrides; post keeps current chat identity and HTML budget", () => {
-  for (const value of [undefined, "", "0", "NaN", "Infinity", "1000"]) assert.equal(communityIntervalMs(value), 21600000)
-  assert.equal(communityIntervalMs("43200000"), 43200000)
+test("post keeps current chat identity and HTML budget", () => {
   const post = buildCommunityPost({ title: "<&🚗".repeat(1000), chatUrl: "https://t.me/current_chat", siteUrl: "https://lewheel.ru", botUsername: "lewheelbot" })
   assert.ok(post.text.length <= 1024)
   assert.equal((post.text.match(/<b>/g) || []).length, (post.text.match(/<\/b>/g) || []).length)
@@ -35,7 +33,7 @@ async function fixture({ ownLink = true, error = false, paid = false, paidError 
   const prisma = { telegramChat: {
     findMany: async query => {
       const [field] = Object.keys(query.where.OR[0])
-      return rows.filter(row => row.active && row.marketingEnabled && (!row[field] || row[field] <= query.where.OR[1][field].lte)).map(row => ({ ...row }))
+      return rows.filter(row => (typeof query.where.id === "string" ? row.id === query.where.id : row.id !== query.where.id.not) && row.active && row.marketingEnabled && (!row[field] || row[field] <= query.where.OR[1][field].lte)).map(row => ({ ...row }))
     },
     count: async () => rows.length,
     updateMany: async query => {
@@ -48,11 +46,11 @@ async function fixture({ ownLink = true, error = false, paid = false, paidError 
     update: async query => { Object.assign(rows[0], query.data); return rows[0] },
   } }
   globalThis[key] = {
-    prisma, absoluteUrl: () => "https://lewheel.ru", getTelegramBotUsername: () => "lewheelbot",
+    publicationCities: { ufa: { chatId: "-1002" } }, prisma, absoluteUrl: () => "https://lewheel.ru", getTelegramBotUsername: () => "lewheelbot",
     isTelegramChatAdministrator: async () => true,
     telegramApi: async (method, payload) => {
       calls.push({ method, payload })
-      if (method === "getChat") return { id: "-1001", ...(ownLink ? { username: "ufa_car_chat" } : {}) }
+      if (method === "getChat") return { id: payload.chat_id, ...(ownLink ? { username: "ufa_car_chat" } : {}) }
       if (error) throw new Error("fake uncertain delivery")
       assert.equal(method, "sendMessage", "no invite export, cleanup or unrelated provider call")
       return { message_id: 10 }
@@ -80,7 +78,12 @@ async function fixture({ ownLink = true, error = false, paid = false, paidError 
   return { ...module, calls, rows, close: () => { delete globalThis[key] } }
 }
 
-test("durable CAS admits one concurrent wave and prevents a repeat within6h", async () => {
+function clock(t, hour = 9) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 23, hour) })
+}
+
+test("durable CAS admits one concurrent wave and prevents a repeat today", async t => {
+  clock(t)
   const f = await fixture()
   try {
     await Promise.all([f.processTelegramMarketingCampaign(), f.processTelegramMarketingCampaign()])
@@ -90,33 +93,26 @@ test("durable CAS admits one concurrent wave and prevents a repeat within6h", as
   } finally { f.close() }
 })
 
-test("offers go out every eight hours independently of community invitations", async () => {
+test("no scheduled tariff posts, quiet invitation at local noon only", async t => {
+  clock(t, 6)
   const f = await fixture({ paid: true })
   try {
-    const lastInvite = f.rows[0].lastPromoAt
-    await Promise.all([f.processTelegramMarketingCampaign(), f.processTelegramMarketingCampaign()])
-    assert.equal(f.rows[0].lastPromoAt, lastInvite)
-    assert.equal(f.rows[0].lastPromotionOfferMessage, 11)
-    f.rows[0].lastPromotionOfferAt = new Date(Date.now() - 7.9 * 3_600_000)
+    f.rows[0].lastPromoAt = null
+    f.rows[0].id = "-1002"
     assert.equal((await f.processTelegramMarketingCampaign()).due, 0)
-    assert.equal(f.calls.filter(({ method }) => method === "sendPhoto").length, 1)
-    f.rows[0].lastPromotionOfferAt = new Date(Date.now() - 8 * 3_600_000)
+    t.mock.timers.tick(3600000)
     assert.equal((await f.processTelegramMarketingCampaign()).delivered, 1)
-    assert.equal(f.calls.filter(({ method }) => method === "sendPhoto").length, 2)
-  } finally { f.close() }
-})
-
-test("an uncertain photo send does not trigger another offer in the same window", async () => {
-  const f = await fixture({ paid: true, paidError: true })
-  try {
-    assert.equal((await f.processTelegramMarketingCampaign()).failed, 1)
-    assert.equal(f.rows[0].lastPromotionOfferMessage, null)
+    t.mock.timers.tick(7200000)
     assert.equal((await f.processTelegramMarketingCampaign()).due, 0)
-    assert.equal(f.calls.filter(({ method }) => method === "sendPhoto").length, 1)
+    t.mock.timers.tick(22 * 3600000)
+    assert.equal((await f.processTelegramMarketingCampaign()).delivered, 1)
+    assert.equal(f.calls.filter(c => c.method === "sendPhoto").length, 0)
+    assert.ok(f.calls.find(c => c.method === "sendMessage").payload.disable_notification)
   } finally { f.close() }
 })
 
-test("ambiguous delivery retains the6h claim; a missing own link skips safely", async () => {
+test("ambiguous delivery retains the daily claim and missing own link skips safely", async t => {
+  clock(t)
   for (const options of [{ error: true }, { ownLink: false }]) {
     const f = await fixture(options)
     try {
