@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import gzip
 import hashlib
 import io
@@ -748,36 +749,37 @@ def cmd_verify(args):
     failed = []
     matched_keys = {}
     rows_buf = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        for url, status, body, error in pool.map(work, urls):
+    db.execute("CREATE TEMP TABLE IF NOT EXISTS grams (gram TEXT, kind TEXT, block TEXT, snippet TEXT)")
+    CHUNK = 48
+    # Загрузка по частям: pool.map на 6 тысяч адресов держал в памяти тела всех
+    # страниц и падал с MemoryError. Здесь одновременно живёт не больше
+    # CHUNK ответов.
+    for chunk_start in range(0, len(urls), CHUNK):
+        chunk = urls[chunk_start:chunk_start + CHUNK]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            results = list(pool.map(work, chunk))
+        for url, status, body, error in results:
             if status != 200 or not body:
                 failed.append((url, status, error or "non-200"))
                 continue
             verified_urls += 1
             h = hashlib.sha256(body.encode("utf-8")).hexdigest()
             blocks = strip_blocks(body)
-            seen_grams = set()
+            # Уникальные граммы страницы: первый встретившийся блок хранится как
+            # источник. Раньше в payload попадал каждый грамм каждого блока с
+            # копией всего блока — на странице новостей это десятки мегабайт.
+            grams = {}
             for block in blocks:
+                short_block = block[:200]
+                short_snippet = block[:120]
                 tokens = tokenize(block)
-                if len(tokens) < 1:
-                    continue
                 for n in range(1, max_words + 1):
                     for i in range(len(tokens) - n + 1):
                         gram = " ".join(tokens[i:i + n])
-                        if gram in seen_grams:
-                            continue
-                        seen_grams.add(gram)
-                # сохраним блок в отдельную таблицу для join-проверки
-            # Быстрый путь: временная таблица граммов страницы
-            db.execute("CREATE TEMP TABLE IF NOT EXISTS grams (gram TEXT, kind TEXT, block TEXT, snippet TEXT)")
+                        if gram not in grams:
+                            grams[gram] = (short_block, short_snippet)
+            payload = [(gram, "text", value[0], value[1]) for gram, value in grams.items()]
             db.execute("DELETE FROM grams")
-            payload = []
-            for block in blocks:
-                tokens = tokenize(block)
-                for n in range(1, max_words + 1):
-                    for i in range(len(tokens) - n + 1):
-                        gram = " ".join(tokens[i:i + n])
-                        payload.append((gram, "text", block[:400], block[:160]))
             db.executemany("INSERT INTO grams VALUES (?,?,?,?)", payload)
             hits = db.execute(
                 "SELECT DISTINCT c.key, g.kind, g.block, g.snippet FROM grams g "
@@ -788,10 +790,17 @@ def cmd_verify(args):
                     continue
                 matched_keys[key] = url
                 rows_buf.append((key, url, "text", kind, snippet, h, checked_at))
-    db.executemany("INSERT OR REPLACE INTO evidence VALUES (?,?,?,?,?,?,?)", rows_buf)
-    db.commit()
+            del grams, payload, blocks
+            gc.collect()
+        del results
+        # Фиксируем каждый чанк: обрыв на середине не теряет уже проверенное.
+        if rows_buf:
+            db.executemany("INSERT OR REPLACE INTO evidence VALUES (?,?,?,?,?,?,?)", rows_buf)
+            db.commit()
+            rows_buf.clear()
+        print("verified", min(chunk_start + CHUNK, len(urls)), "of", len(urls), "matched", len(matched_keys), flush=True)
     # Решение COVERED: фраза подтверждена в видимом тексте подходящей страницы.
-    if rows_buf:
+    if matched_keys:
         db.executemany(
             "UPDATE candidates SET decision='COVERED', url=?, reason='подтверждено в видимом тексте страницы', confidence=0.95, "
             "rules_version=rules_version || '+verified' WHERE key=? AND decision IN ('IMPROVE','COVERED','DEFER','CHECK','MATERIAL')",
@@ -804,13 +813,14 @@ def cmd_verify(args):
         "urls_verified": verified_urls,
         "urls_failed": len(failed),
         "phrases_confirmed": len(matched_keys),
-        "facts": rows_buf[:0],
+        "facts": [],
     }
     (out / "verify.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    ev_rows = db.execute("SELECT key,url,kind,block,snippet,snapshot_hash,checked_at FROM evidence ORDER BY url,key").fetchall()
     with gzip.open(out / "evidence.csv.gz", "wt", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(["key", "url", "block_type", "kind", "snippet", "snapshot_hash", "checked_at"])
-        w.writerows(rows_buf)
+        w.writerows(ev_rows)
     with (out / "unverified.csv").open("w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh, delimiter=";")
         w.writerow(["url", "status", "error"])
