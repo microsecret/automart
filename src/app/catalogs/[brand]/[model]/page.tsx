@@ -43,6 +43,9 @@ export default async function CatalogModelPage({ params }: Props) {
   if (!found) notFound()
   const { brand, model } = found
   const name = `${brand.name} ${model}`
+  /* Отображаемое имя без уточнения в скобках: «Lada (ВАЗ) Vesta» →
+     «Lada Vesta». Так модель называют в поиске и в объявлениях. */
+  const plainName = `${brand.name.replace(/\s*\([^)]*\)/g, "").trim()} ${model}`
   const region = regionOfBrand(brand)
 
   const [index, parts, activeStores] = await Promise.all([
@@ -88,6 +91,16 @@ export default async function CatalogModelPage({ params }: Props) {
           Все запчасти {model}
         </Link>
       </header>
+
+      {/* Вопрос «как подобрать запчасти на <модель>» приходит из поиска
+          чаще, чем название любой категории. Отвечаем здесь же, на
+          странице модели: порядок действий тот же, что и в каталоге. */}
+      <section style={{ margin: "16px 0" }}>
+        <h2 className={styles.h2}>Как подобрать запчасти на {plainName}</h2>
+        <p className={styles.muted}>
+          Выберите узел — двигатель, подвеску, тормоза, кузов или оптику — затем уточните совместимость по году выпуска и артикулу. Если не уверены в модификации, начните с подбора по VIN: он отсеет лишние варианты.
+        </p>
+      </section>
 
       <div className={styles.shopLayout}>
         {/* Дерево узлов слева — как фильтр-колонка автомагазина. */}
