@@ -794,7 +794,7 @@ def cmd_verify(args):
     if rows_buf:
         db.executemany(
             "UPDATE candidates SET decision='COVERED', url=?, reason='подтверждено в видимом тексте страницы', confidence=0.95, "
-            "rules_version=rules_version || '+verified' WHERE key=? AND decision IN ('IMPROVE','COVERED','DEFER','CHECK')",
+            "rules_version=rules_version || '+verified' WHERE key=? AND decision IN ('IMPROVE','COVERED','DEFER','CHECK','MATERIAL')",
             [(url, key) for key, url in matched_keys.items()],
         )
         db.commit()
