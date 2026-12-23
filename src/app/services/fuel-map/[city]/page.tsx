@@ -145,6 +145,19 @@ export default async function FuelCityPage({ params }: { params: Promise<{ city:
         <Link href={`/services/fuel-map?city=${encodeURIComponent(city)}`}>Открыть карту АЗС и проверить очереди →</Link>
       </p>
 
+      {/* Заголовок раздела отвечает на самый частый запрос о городе:
+          «цены на бензин <город>». Раньше страница говорила только о
+          «топливе» и «карте АЗС», и запрос про бензин её не находил.
+          Ниже — те же данные, что и в таблице, без новых обещаний. */}
+      <section>
+        <h2 className="fuel-city__subtitle">Цены на бензин — {city}</h2>
+        <p>
+          {summary.prices.length
+            ? `Средние цены на бензин и дизель по данным открытых источников: ${summary.prices.map((row) => row.label).join(", ")}. Цены обновляются по мере поступления отметок, дата последней — выше.`
+            : "Цен пока нет — наличие топлива и очереди можно проверить на карте."}
+        </p>
+      </section>
+
       {summary.prices.length > 0 && (
         <section>
           <h2 className="fuel-city__subtitle">Средние цены на топливо</h2>

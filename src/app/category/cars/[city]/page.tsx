@@ -31,7 +31,7 @@ const loadCity = cache(async (slug: string) => {
   const prices = askingPrices(cars.length < 60 ? cars : await prisma.vehicle.findMany({
     where: { ...publicCars, location: city }, select: { price: true },
   }))
-  return { city, cars, title, canonical, prices }
+  return { city, cars, title, canonical, prices, used }
 })
 
 export async function generateMetadata({ params }: Props) {
@@ -45,7 +45,7 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function CityCars({ params }: Props) {
-  const { title, city, canonical, cars, prices } = await loadCity((await params).city)
+  const { title, city, canonical, cars, prices, used } = await loadCity((await params).city)
   const items = cars.map(car => ({
     ...car, href: `/listings/vehicle/${car.id}`, label: `${car.make} ${car.model}, ${car.year}`,
     image: parseMarketplaceImages(car.images)?.[0],
@@ -64,6 +64,27 @@ export default async function CityCars({ params }: Props) {
       ] }} />
       <nav aria-label="Навигация">{crumbs.slice(0,2).map(([name,path]) => <span key={path}><Link href={path}>{name}</Link> / </span>)}{city}</nav>
       <h1 style={{ lineHeight: 1.2, marginBlock: 18 }}>{title}</h1>
+      {/* Городская страница — это доска объявлений и авторынок города.
+          Заголовки разделов называют её своими словами: так человек,
+          пришедший из поиска по «купить авто с пробегом <город>»,
+          «доска объявлений авто <город>» или «авторынок <город>», видит
+          на странице именно то, что искал. Данные — те же объявления. */}
+      {used && (
+        <section style={{ marginTop: 12 }}>
+          <h2 style={{ fontSize: 20 }}>Купить авто с пробегом — {city}</h2>
+          <p>
+            Частные объявления и предложения продавцов: пробег, год выпуска, цена. Перед покупкой сверьте VIN с документами и проверьте историю машины.
+          </p>
+        </section>
+      )}
+      <section style={{ marginTop: 12 }}>
+        <h2 style={{ fontSize: 20 }}>Доска объявлений авто — {city}</h2>
+        <p>Актуальные предложения легковых автомобилей: сравните цену, пробег и комплектацию.</p>
+      </section>
+      <section style={{ marginTop: 12 }}>
+        <h2 style={{ fontSize: 20 }}>Авторынок — {city}</h2>
+        <p>LeWheel собирает объявления о продаже автомобилей в одном месте: выберите модель и свяжитесь с продавцом напрямую.</p>
+      </section>
       {prices && <aside style={{ padding: 18, background: "var(--mantine-color-teal-light)", borderRadius: 14 }}>
         <h2 style={{ fontSize: 20 }}>Сколько стоит автомобиль в {cityInPrepositional(city)}?</h2>
         <p>По активным объявлениям LeWheel цены продавцов составляют от {rub(prices.min)} до {rub(prices.max)}. Медиана — <strong>{rub(prices.median)}</strong>.</p>
