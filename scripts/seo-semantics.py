@@ -801,7 +801,7 @@ def cmd_verify(args):
                 if key in matched_keys:
                     continue
                 matched_keys[key] = url
-                rows_buf.append((key, url, "text", kind, snippet, h, checked_at))
+                rows_buf.append((key, url, snippet, "text", snippet, h, checked_at))
             del grams, payload, blocks
             gc.collect()
         del results
