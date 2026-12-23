@@ -722,6 +722,14 @@ def cmd_verify(args):
     db.execute("CREATE TABLE IF NOT EXISTS evidence (key TEXT, url TEXT, block TEXT, kind TEXT, snippet TEXT, snapshot_hash TEXT, checked_at TEXT, PRIMARY KEY(key, url, block))")
     max_words = db.execute("SELECT max(length(key)-length(replace(key,' ',''))+1) FROM candidates").fetchone()[0] or 8
     max_words = min(int(max_words), 12)
+    # Слова, с которых начинается хоть один кандидат. Грамм с другим началом
+    # не может совпасть с ключом; на новостных страницах это отсекает
+    # большую часть перебора и ускоряет проверку в десятки раз.
+    first_words = set()
+    for (tk,) in db.execute("SELECT tkey FROM candidates"):
+        if tk:
+            first_words.add(tk.split(" ", 1)[0])
+    print("first words:", len(first_words), flush=True)
 
     paths = sorted(load_sitemap_paths(Path(args.sitemap)))
     if args.urls:
@@ -773,9 +781,13 @@ def cmd_verify(args):
                 short_block = block[:200]
                 short_snippet = block[:120]
                 tokens = tokenize(block)
-                for n in range(1, max_words + 1):
-                    for i in range(len(tokens) - n + 1):
-                        gram = " ".join(tokens[i:i + n])
+                total = len(tokens)
+                for start in range(total):
+                    if tokens[start] not in first_words:
+                        continue
+                    limit = min(max_words, total - start)
+                    for n in range(1, limit + 1):
+                        gram = " ".join(tokens[start:start + n])
                         if gram not in grams:
                             grams[gram] = (short_block, short_snippet)
             payload = [(gram, "text", value[0], value[1]) for gram, value in grams.items()]
