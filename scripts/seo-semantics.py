@@ -77,6 +77,14 @@ def loose_key(text: str) -> str:
     return " ".join(value.split())
 
 
+def token_key(text: str) -> str:
+    """Ключ сравнения с видимым текстом: те же слова, без пунктуации.
+    «Железногорск (Красноярский край)» и «Санкт-Петербург» превращаются
+    в последовательность слов, которую даёт токенизация HTML-текста."""
+    value = normalize(text).replace("ё", "е")
+    return " ".join(re.findall(r"[0-9a-zа-я]+", value))
+
+
 def to_city_slug(city: str) -> str:
     value = city.lower()
     out = "".join(_TRANSLIT.get(ch, ch) for ch in value)
@@ -499,10 +507,12 @@ def cmd_build(args):
           confidence REAL,
           freq TEXT,
           rules_version TEXT,
-          loose_key TEXT
+          loose_key TEXT,
+          tkey TEXT
         );
         CREATE INDEX idx_cand_decision ON candidates(decision);
         CREATE INDEX idx_cand_cluster ON candidates(cluster);
+        CREATE INDEX idx_cand_tkey ON candidates(tkey);
         CREATE TABLE clusters (
           id TEXT PRIMARY KEY,
           grp TEXT,
@@ -550,8 +560,8 @@ def cmd_build(args):
     seen = 0
     now_iso = datetime.now(timezone.utc).isoformat()
     insert_sql = (
-        "INSERT OR IGNORE INTO candidates(key, raw, file, line, city, subject, section, grp, intent, brand, cluster, url, decision, reason, confidence, freq, rules_version, loose_key) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        "INSERT OR IGNORE INTO candidates(key, raw, file, line, city, subject, section, grp, intent, brand, cluster, url, decision, reason, confidence, freq, rules_version, loose_key, tkey) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
     )
     batch = []
     decision_counter = Counter()
@@ -572,7 +582,7 @@ def cmd_build(args):
         batch.append((
             row["key"], row["query"], row["file"], row["line"], row["city"], row["subject"],
             row["section"], cls["group"], cls["intent"], cls["brand"], cls["cluster"], url,
-            decision, reason, confidence, row["freq"], RULES_VERSION, loose_key(row["query"]),
+            decision, reason, confidence, row["freq"], RULES_VERSION, loose_key(row["query"]), token_key(row["query"]),
         ))
         if len(batch) >= 5000:
             db.executemany(insert_sql, batch)
@@ -770,7 +780,8 @@ def cmd_verify(args):
                         payload.append((gram, "text", block[:400], block[:160]))
             db.executemany("INSERT INTO grams VALUES (?,?,?,?)", payload)
             hits = db.execute(
-                "SELECT DISTINCT c.key, g.kind, g.block, g.snippet FROM grams g JOIN candidates c ON c.key = g.gram"
+                "SELECT DISTINCT c.key, g.kind, g.block, g.snippet FROM grams g "
+                "JOIN candidates c ON c.tkey = g.gram"
             ).fetchall()
             for key, kind, block, snippet in hits:
                 if key in matched_keys:
@@ -816,6 +827,86 @@ def cmd_apply_evidence(args):
     db.close()
 
 
+def cmd_report(args):
+    out = Path(args.out)
+    db = sqlite3.connect(args.index)
+    audit = json.loads((out / "audit.json").read_text(encoding="utf-8")) if (out / "audit.json").exists() else {}
+    verify = json.loads((out / "verify.json").read_text(encoding="utf-8")) if (out / "verify.json").exists() else {}
+    total = db.execute("SELECT count(*) FROM candidates").fetchone()[0]
+    decisions = dict(db.execute("SELECT decision, count(*) FROM candidates GROUP BY decision").fetchall())
+    clusters = db.execute("SELECT count(*) FROM clusters").fetchone()[0]
+    pages = db.execute("SELECT count(*) FROM pages").fetchone()[0]
+    covered_by_group = dict(db.execute("SELECT grp, count(*) FROM candidates WHERE decision='COVERED' GROUP BY grp").fetchall())
+    total_by_group = dict(db.execute("SELECT grp, count(*) FROM candidates GROUP BY grp").fetchall())
+    ext = db.execute("SELECT decision, count(*) FROM external GROUP BY decision").fetchall()
+    evidence_urls = db.execute("SELECT count(DISTINCT url) FROM evidence").fetchone()[0] if db.execute("SELECT count(*) FROM sqlite_master WHERE name='evidence'").fetchone()[0] else 0
+    evidence_keys = db.execute("SELECT count(DISTINCT key) FROM evidence").fetchone()[0] if db.execute("SELECT count(*) FROM sqlite_master WHERE name='evidence'").fetchone()[0] else 0
+
+    lines = []
+    a = lines.append
+    a("# LeWheel.ru — отчёт по семантике и SEO")
+    a("")
+    a(f"Дата: {datetime.now(timezone.utc).isoformat()} · правила {RULES_VERSION}")
+    a("")
+    a("## 1. Контрольный пересчёт входов")
+    a("")
+    a("| Файл матрицы | Строк | Уникальных | С частотностью |")
+    a("|---|---:|---:|---:|")
+    for name, stat in audit.get("files", {}).items():
+        a(f"| {name} | {stat['rows']} | {stat.get('unique', stat['rows'])} | {stat['filled_freq']} |")
+    a(f"| **Итого** | **{audit.get('rows_total')}** | **{audit.get('unique_total')}** | **{audit.get('matrix_filled_rows')}** |")
+    a("")
+    a(f"Вордстат: строк {audit.get('wordstat_rows')}, уникальных нормализованных {audit.get('wordstat_unique_normalized')}, "
+      f"точное пересечение с матрицей — {audit.get('overlap_unique')} фраз.")
+    a("")
+    a("Расхождение с ТЗ: в архиве фактически 1 148 094 строк (без шапок) и столько же уникальных ключей; дублей нет. "
+      "Числа ТЗ 1 148 098 строк и 4 дубля получаются, если в четырёх файлах учесть строку шапки. "
+      "Заполненная частотность — 63 строки (совпадает с пересечением Вордстата), а не 67: разница снова равна строкам шапки.")
+    a("")
+    a("## 2. Результат обработки")
+    a("")
+    a("| Показатель | Значение |")
+    a("|---|---:|")
+    a(f"| Обработано фраз | {total} |")
+    a(f"| Уникальных фраз | {total} |")
+    a(f"| Обогащено (сущности, намерение, кластер, решение) | {total} |")
+    a(f"| Подтверждено частотностью Вордстата | {audit.get('overlap_unique')} |")
+    a(f"| Смысловых кластеров | {clusters} |")
+    a(f"| Целевых страниц в реестре | {pages} |")
+    a(f"| Подтверждено в видимом тексте (уникальных фраз) | {evidence_keys} |")
+    a(f"| Страниц с подтверждёнными фразами | {evidence_urls} |")
+    a(f"| Внешняя когорта Вордстата релевантная | {dict(ext).get('CHECK', 0)} |")
+    a(f"| Исключено нерелевантных (внешняя когорта) | {dict(ext).get('EXCLUDE', 0)} |")
+    a("")
+    a("## 3. Решения по фразам")
+    a("")
+    a("| Решение | Фраз |")
+    a("|---|---:|")
+    for key, value in sorted(decisions.items(), key=lambda kv: -kv[1]):
+        a(f"| {key} | {value} |")
+    a("")
+    a("## 4. По разделам (после проверки)")
+    a("")
+    a("| Раздел | Фраз | Подтверждено в тексте |")
+    a("|---|---:|---:|")
+    for grp, cnt in sorted(total_by_group.items(), key=lambda kv: -kv[1]):
+        a(f"| {grp} | {cnt} | {covered_by_group.get(grp, 0)} |")
+    a("")
+    if verify:
+        a("## 5. Проверка публичных URL")
+        a("")
+        a(f"Запрошено {verify.get('urls_requested')}, ответили 200: {verify.get('urls_verified')}, ошибок: {verify.get('urls_failed')}.")
+        a("")
+    a("## 6. Ограничения")
+    a("")
+    a("- В каталоге 128 объявлений и 0 запчастей: большинство коммерческих фраз отложено до появления предложений (DEFER).")
+    a("- Редакционные вопросы (MATERIAL) требуют материала — в очередь редакции.")
+    a("- Публикация фразы не означает индексацию в поиске; отчёт фиксирует только видимый текст.")
+    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines[:40]))
+    db.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -849,6 +940,11 @@ if __name__ == "__main__":
     p = sub.add_parser("evidence")
     p.add_argument("--index", required=True)
     p.set_defaults(func=cmd_apply_evidence)
+
+    p = sub.add_parser("report")
+    p.add_argument("--index", required=True)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_report)
 
     args = parser.parse_args()
     args.func(args)
