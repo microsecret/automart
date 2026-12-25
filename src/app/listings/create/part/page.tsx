@@ -48,7 +48,7 @@ export default function CreatePartPage() {
 
   const [compat, setCompat] = useState<{ make: string; model: string; generation: string; engine: string; yearFrom: string; yearTo: string }[]>([])
   const [newCompat, setNewCompat] = useState({ make: "", model: "", generation: "", engine: "", yearFrom: "", yearTo: "" })
-  const { images, uploadingImages, uploadPhotos, removeImage, replaceImages } = useMarketplaceImageUpload()
+  const { images, pickerKey, photoProgress, photoError, uploadingImages, uploadPhotos, removeImage, replaceImages } = useMarketplaceImageUpload()
   /* Показывать ошибки полей только после попытки отправить: подсвечивать
      пустое поле, к которому человек ещё не подходил, — придирка. */
   const [submitAttempted, setSubmitAttempted] = useState(false)
@@ -119,6 +119,7 @@ export default function CreatePartPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (uploadingImages) return
     setSubmitAttempted(true)
     if (!f.name.trim() || !f.price) {
       /* Раньше здесь был только всплывающий значок в углу: ни одно поле
@@ -257,10 +258,12 @@ export default function CreatePartPage() {
             <Paper className="create-listing__section" data-accent="indigo" radius="md" p="md" withBorder>
               <Stack gap="sm">
                 <Group justify="space-between" align="center">
-                  <Group gap="sm"><ThemeIcon variant="light" color="indigo" size={32} radius="md"><IconPhoto size={18} /></ThemeIcon><Stack gap={0}><Text fw={700} fz="sm" c="var(--market-ink)">Фотографии товара</Text><Text size="xs" c="var(--market-muted)">Первое фото станет обложкой объявления. До 12 JPG, PNG или WebP.</Text></Stack></Group>
+                  <Group gap="sm"><ThemeIcon variant="light" color="indigo" size={32} radius="md"><IconPhoto size={18} /></ThemeIcon><Stack gap={0}><Text fw={700} fz="sm" c="var(--market-ink)">Фотографии товара</Text><Text size="xs" c="var(--market-muted)">Первое фото станет обложкой объявления. До 12 фото. Большие снимки до 32 МБ попробуем уменьшить автоматически.</Text></Stack></Group>
                   <Badge variant="light" color={images.length ? "indigo" : "gray"}>{images.length}/12</Badge>
                 </Group>
-                <FileInput accept="image/jpeg,image/png,image/webp" multiple clearable disabled={uploadingImages || images.length >= 12} placeholder="Выберите фотографии" onChange={uploadPhotos} leftSection={<IconPhoto size={16} />} />
+                <FileInput key={pickerKey} accept="image/*" multiple disabled={uploadingImages || images.length >= 12} placeholder="Выберите фотографии" onChange={uploadPhotos} leftSection={<IconPhoto size={16} />} />
+                {photoProgress && <Text size="sm" role="status">{photoProgress}</Text>}
+                {photoError && <Text size="sm" c="red" role="alert">{photoError}</Text>}
                 <ListingPhotoGrid images={images} uploading={uploadingImages} onRemove={removeImage} />
               </Stack>
             </Paper>

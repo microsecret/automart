@@ -1,5 +1,7 @@
 "use client"
 
+import { sendListingPhoto } from "@/lib/listing-photo"
+
 import { useRef, useState } from "react"
 import { ActionIcon, Group, Text } from "@mantine/core"
 import { IconPhotoPlus, IconStar, IconStarFilled, IconX } from "@tabler/icons-react"
@@ -29,18 +31,11 @@ export default function ProductPhotosField({ value, onChange }: { value: string[
     for (const file of batch) {
       setUploading((count) => count + 1)
       try {
-        const form = new FormData()
-        form.append("file", file)
-        const response = await fetch("/api/upload", { method: "POST", body: form })
-        const payload = await response.json().catch(() => null)
-        if (!response.ok || typeof payload?.url !== "string") {
-          setError(typeof payload?.error === "string" ? payload.error : "Не удалось загрузить фото")
-          continue
-        }
-        next = [...next, payload.url]
+        const url = await sendListingPhoto(file)
+        next = [...next, url]
         onChange(next)
-      } catch {
-        setError("Связь прервалась — фото не загрузилось")
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Связь прервалась — фото не загрузилось")
       } finally {
         setUploading((count) => count - 1)
       }
@@ -57,12 +52,12 @@ export default function ProductPhotosField({ value, onChange }: { value: string[
             {index === 0 && <span className={styles.coverBadge}>Обложка</span>}
             <Group gap={4} className={styles.tools}>
               {index > 0 && (
-                <ActionIcon size="sm" variant="white" color="dark" aria-label="Сделать обложкой" onClick={() => onChange([url, ...value.filter((item) => item !== url)])}>
+                <ActionIcon disabled={uploading > 0} size="sm" variant="white" color="dark" aria-label="Сделать обложкой" onClick={() => onChange([url, ...value.filter((item) => item !== url)])}>
                   <IconStar size={14} />
                 </ActionIcon>
               )}
               {index === 0 && value.length > 1 && <IconStarFilled size={14} className={styles.coverStar} aria-hidden="true" />}
-              <ActionIcon size="sm" variant="white" color="red" aria-label="Удалить фото" onClick={() => onChange(value.filter((item) => item !== url))}>
+              <ActionIcon disabled={uploading > 0} size="sm" variant="white" color="red" aria-label="Удалить фото" onClick={() => onChange(value.filter((item) => item !== url))}>
                 <IconX size={14} />
               </ActionIcon>
             </Group>
@@ -70,15 +65,15 @@ export default function ProductPhotosField({ value, onChange }: { value: string[
         ))}
         {Array.from({ length: uploading }).map((_, index) => <div key={`loading-${index}`} className={styles.loading} aria-busy="true" />)}
         {value.length + uploading < MAX_PHOTOS && (
-          <button type="button" className={styles.add} onClick={() => inputRef.current?.click()}>
+          <button type="button" disabled={uploading > 0} className={styles.add} onClick={() => inputRef.current?.click()}>
             <IconPhotoPlus size={24} stroke={1.5} />
             <span>{value.length ? "Ещё фото" : "Добавить фото"}</span>
           </button>
         )}
       </div>
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => upload(event.currentTarget.files)} />
+      <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={(event) => upload(event.currentTarget.files)} />
       <Text size="xs" c={error ? "red" : "dimmed"} mt={6}>
-        {error || "JPEG, PNG или WebP до 10 МБ. Первое фото — обложка в каталоге; лучше на светлом фоне."}
+        {error || "Первый снимок станет обложкой. Большие фото до 32 МБ попробуем уменьшить автоматически."}
       </Text>
     </div>
   )

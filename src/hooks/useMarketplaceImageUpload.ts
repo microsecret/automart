@@ -1,13 +1,20 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { notifications } from "@mantine/notifications"
+
+import { sendListingPhoto } from "@/lib/listing-photo"
 
 const MAX_IMAGES = 12
 
 export function useMarketplaceImageUpload(initialImages: string[] = []) {
   const [images, setImages] = useState<string[]>(initialImages.slice(0, MAX_IMAGES))
   const [uploadingImages, setUploadingImages] = useState(false)
+
+  const busy = useRef(false)
+  const [photoProgress, setPhotoProgress] = useState("")
+  const [photoError, setPhotoError] = useState("")
+  const [pickerKey, setPickerKey] = useState(0)
 
   const replaceImages = useCallback((nextImages: string[]) => {
     setImages(Array.from(new Set(nextImages.filter((image) => typeof image === "string" && image.length > 0))).slice(0, MAX_IMAGES))
@@ -27,62 +34,33 @@ export function useMarketplaceImageUpload(initialImages: string[] = []) {
       return
     }
 
+    if (busy.current) return
+    busy.current = true
     setUploadingImages(true)
+    setPhotoError("")
     try {
       const batch = selected.slice(0, freeSlots)
-      /* Каждая фотография живёт своей судьбой.
-
-         Здесь стоял Promise.all: первый же отказ отменял всё
-         присвоение, и снимки, уже загруженные на сервер, в форму не
-         попадали. Человек выбирал восемь фотографий с телефона, ждал
-         минуту на мобильном интернете и получал пустую сетку с
-         сообщением об ошибке — при том что четыре из них лежали на
-         сервере.
-
-         allSettled доводит до конца все: удачные добавляются, про
-         неудачные говорим числом, чтобы человек знал, сколько
-         доложить. */
-      const outcomes = await Promise.allSettled(batch.map(async (file) => {
-        const formData = new FormData()
-        formData.append("file", file)
-        const response = await fetch("/api/upload", { method: "POST", body: formData })
-        const result = await response.json().catch(() => ({})) as { url?: string; error?: string }
-        if (!response.ok || !result.url) throw new Error(result.error || "Не удалось загрузить фотографию")
-        return result.url
-      }))
-
-      const urls = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : [])
-      const failed = outcomes.length - urls.length
-
-      if (urls.length) {
-        setImages((current) => Array.from(new Set([...current, ...urls])).slice(0, MAX_IMAGES))
+      const failed: number[] = []
+      let reason = ""
+      for (const [index, file] of batch.entries()) {
+        setPhotoProgress(`Загрузка фото ${index + 1} из ${batch.length}…`)
+        try {
+          const url = await sendListingPhoto(file)
+          setImages(current => Array.from(new Set([...current, url])).slice(0, MAX_IMAGES))
+        } catch (error) {
+          failed.push(index + 1)
+          reason ||= error instanceof Error ? error.message : "Выберите снимок повторно."
+        }
       }
-
-      if (failed > 0) {
-        /* Первая причина отказа вернее общих слов: «файл больше 10 МБ»
-           подсказывает, что делать, а «повторите попытку» — нет. */
-        const firstError = outcomes.find((outcome) => outcome.status === "rejected") as PromiseRejectedResult | undefined
-        const reason = firstError?.reason instanceof Error ? firstError.reason.message : null
-        notifications.show({
-          title: urls.length ? "Загрузились не все фото" : "Не удалось загрузить фото",
-          message: urls.length
-            ? `Добавлено ${urls.length} из ${outcomes.length}${reason ? `. ${reason}` : ""}`
-            : reason || "Повторите попытку.",
-          color: urls.length ? "orange" : "red",
-        })
-      } else if (selected.length > freeSlots) {
-        notifications.show({ title: "Добавлены не все фото", message: `Добавлено ${freeSlots} из ${selected.length}: достигнут лимит.`, color: "orange" })
-      }
-    } catch (error) {
-      notifications.show({
-        title: "Не удалось загрузить фото",
-        message: error instanceof Error ? error.message : "Повторите попытку.",
-        color: "red",
-      })
+      const overflow = selected.length > freeSlots ? `Взяли первые ${freeSlots} из ${selected.length}. Максимум 12 фото.` : ""
+      setPhotoError([failed.length ? `Не загружены фото № ${failed.join(", ")}. ${reason}` : "", overflow].filter(Boolean).join(" "))
     } finally {
+      busy.current = false
+      setPickerKey(key => key + 1)
+      setPhotoProgress("")
       setUploadingImages(false)
     }
   }, [images.length])
 
-  return { images, uploadingImages, uploadPhotos, removeImage, replaceImages }
+  return { images, pickerKey, photoProgress, photoError, uploadingImages, uploadPhotos, removeImage, replaceImages }
 }

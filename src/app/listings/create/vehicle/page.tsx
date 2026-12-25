@@ -108,7 +108,7 @@ function CreateVehicleWorkspace() {
   const [garagePrefillState, setGaragePrefillState] = useState<"loading" | "loaded" | "error" | null>(null)
   const [loading, setLoading] = useState(false)
   const [submitAttempted, setSubmitAttempted] = useState(false)
-  const { images, uploadingImages, uploadPhotos, removeImage, replaceImages } = useMarketplaceImageUpload()
+  const { images, pickerKey, photoProgress, photoError, uploadingImages, uploadPhotos, removeImage, replaceImages } = useMarketplaceImageUpload()
   const [categories, setCategories] = useState<VehicleCategory[]>([])
   const [categoriesLoading, setCategoriesLoading] = useState(true)
   const [categoriesError, setCategoriesError] = useState<string | null>(null)
@@ -392,6 +392,7 @@ function CreateVehicleWorkspace() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (uploadingImages) return
     if (isGarageMode && (!f.make || !f.model || !f.year)) {
       notifications.show({ title: "Ошибка", message: "Заполните обязательные поля", color: "red" })
       return
@@ -927,16 +928,15 @@ function CreateVehicleWorkspace() {
                     <ThemeIcon variant="light" color="indigo" size={32} radius="md"><IconPhoto size={18} /></ThemeIcon>
                     <Stack gap={0}>
                       <Text fw={700} fz="sm" c="var(--market-ink)">Фотографии транспорта</Text>
-                      <Text size="xs" c="var(--market-muted)">{isTelegramMiniApp ? "Можно снять авто камерой или выбрать фото из галереи. " : ""}Первая фотография станет обложкой. До 12 JPG, PNG или WebP — до 10 МБ каждая.</Text>
+                      <Text size="xs" c="var(--market-muted)">{isTelegramMiniApp ? "Можно снять авто камерой или выбрать фото из галереи. " : ""}Первая фотография станет обложкой. До 12 фото. Большие снимки до 32 МБ попробуем уменьшить автоматически.</Text>
                     </Stack>
                   </Group>
                   <Badge variant="light" color={images.length ? "indigo" : "gray"}>{images.length}/12</Badge>
                 </Group>
                 <FileInput
                   id="vehicle-field-images"
-                  accept="image/jpeg,image/png,image/webp"
+                  key={pickerKey} accept="image/*"
                   multiple
-                  clearable
                   /* Без capture. Он открывает камеру сразу и отрезает
                      галерею, а машину фотографируют заранее — при мойке,
                      на свету, с разных сторон. Подпись обещала «снять или
@@ -950,6 +950,8 @@ function CreateVehicleWorkspace() {
                   leftSection={<IconPhoto size={16} />}
                   error={fieldError("images")}
                 />
+                {photoProgress && <Text size="sm" role="status">{photoProgress}</Text>}
+                {photoError && <Text size="sm" c="red" role="alert">{photoError}</Text>}
                 <ListingPhotoGrid images={images} uploading={uploadingImages} onRemove={removeImage} />
               </Stack>
             </Paper>

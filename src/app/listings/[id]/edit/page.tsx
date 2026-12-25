@@ -115,7 +115,7 @@ export default function EditListingPage() {
   const router = useRouter()
   const { data: session, status: sessionStatus } = useSession()
   const { data, error, isLoading, mutate } = useSWR<ListingResponse>(params.id ? `/api/listings/${params.id}` : null, fetchJson)
-  const { images, uploadingImages, uploadPhotos, removeImage, replaceImages } = useMarketplaceImageUpload()
+  const { images, pickerKey, photoProgress, photoError, uploadingImages, uploadPhotos, removeImage, replaceImages } = useMarketplaceImageUpload()
   const [form, setForm] = useState<FormState | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -419,8 +419,10 @@ export default function EditListingPage() {
         <Paper withBorder radius="md" p={{ base: "md", sm: "lg" }}>
           <Stack gap="md">
             <Group justify="space-between" align="center"><Group gap="xs"><ThemeIcon color="indigo" variant="light" radius="md"><IconPhoto size={17} /></ThemeIcon><Text fw={700}>Фотографии</Text></Group><Badge variant="light" color={images.length ? "indigo" : "gray"}>{images.length}/12</Badge></Group>
-            <Text size="sm" c="dimmed">Первая фотография используется как обложка. Допустимы JPG, PNG и WebP до 10 МБ.</Text>
-            <FileInput accept="image/jpeg,image/png,image/webp" multiple clearable disabled={uploadingImages || images.length >= 12} placeholder="Добавить фотографии" onChange={uploadPhotos} leftSection={<IconPhoto size={16} />} />
+            <Text size="sm" c="dimmed">Первая фотография используется как обложка. До 12 фото. Большие снимки до 32 МБ попробуем уменьшить автоматически.</Text>
+            <FileInput key={pickerKey} accept="image/*" multiple disabled={uploadingImages || images.length >= 12} placeholder="Добавить фотографии" onChange={uploadPhotos} leftSection={<IconPhoto size={16} />} />
+            {photoProgress && <Text size="sm" role="status">{photoProgress}</Text>}
+            {photoError && <Text size="sm" c="red" role="alert">{photoError}</Text>}
             <ListingPhotoGrid images={images} uploading={uploadingImages} onRemove={removeImage} />
           </Stack>
         </Paper>

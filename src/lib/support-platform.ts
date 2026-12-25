@@ -80,7 +80,7 @@ export function supportQuickReplies(platform: SupportPlatform): string[] {
   }
 
   if (platform === "MOBILE") {
-    return ["Не загружаются фотографии с телефона", "Как войти без пароля?", ...common]
+    return ["Не получается загрузить фотографии с телефона в объявление", "Как войти без пароля?", ...common]
   }
 
   return ["Как зарегистрироваться?", "Как восстановить доступ?", ...common]

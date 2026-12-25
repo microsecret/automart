@@ -1,6 +1,6 @@
 "use client"
 
-import { ActionIcon, Badge, Box, SimpleGrid, Text } from "@mantine/core"
+import { ActionIcon, Badge, Box, SimpleGrid } from "@mantine/core"
 import { IconX } from "@tabler/icons-react"
 
 /**
@@ -21,7 +21,6 @@ export default function ListingPhotoGrid({ images, uploading, onRemove }: {
 }) {
   return (
     <>
-      {uploading && <Text size="xs" c="indigo" aria-live="polite">Загружаем фотографии…</Text>}
       {images.length > 0 && (
         <SimpleGrid cols={{ base: 3, sm: 4, md: 6 }} spacing="xs">
           {images.map((image, index) => (
@@ -40,6 +39,7 @@ export default function ListingPhotoGrid({ images, uploading, onRemove }: {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={image} alt={`Фото ${index + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} loading="lazy" decoding="async" />
               <ActionIcon
+                disabled={uploading}
                 aria-label={`Удалить фото ${index + 1}`}
                 type="button"
                 size="sm"
